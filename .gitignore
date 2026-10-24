@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.pixi/
+.venv/
+site/
+dist/
+build/
+*.egg-info/
+results/
+results_*/
+notebooks/outputs/*
+!notebooks/outputs/.gitkeep
+.ipynb_checkpoints/

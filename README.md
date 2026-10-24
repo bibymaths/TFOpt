@@ -1,121 +1,54 @@
-# tfopt — Transcription Factor Optimization Framework
+# TFOpt — Transcription Factor Optimization
 
-- **Originally implemented by Julius Normann.**
-- **This version has been modified and optimized for consistency & speed in submodules by Abhinav Mishra.**
+TFOpt was originally developed by **Minna Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.
 
-`tfopt` provides a flexible architecture for estimating transcriptional regulatory influence using mRNA time series
-data, TF protein dynamics, and phosphorylation site signals.
+TFOpt independently estimates transcription-factor contributions to time-resolved mRNA expression. It shares KinOpt's repository architecture and developer workflow while retaining TF-specific signals, parameters and diagnostics.
 
-The package contains two main submodules:
+## Model
 
-- **`tfopt/evol`** — global optimization via multi-objective evolutionary algorithms
-- **`tfopt/local`** — constrained optimization using SciPy solvers (e.g., SLSQP)
+For gene $i$, with valid regulators $J_i$:
 
-Both modules share a consistent data preparation pipeline and model formulation.
+$$\hat R_i(t)=\max\left(0,\sum_{j\in J_i}\alpha_{ij}\left[\beta_{0j}P_j(t)+\sum_k\beta_{kj}S_{jk}(t)\right]\right).$$
 
----
+Alpha weights lie in [0,1] and sum to one over valid regulators. Each TF's beta weights sum to one under configured bounds; negative beta weights are allowed. Padded regulator slots are fixed to zero. Losses 0–6 are MSE, MAE, soft L1, Cauchy, arctan, elastic net and Tikhonov. Fitting and reporting share nonnegative clipping.
 
-## Model Equation
+## Quick start
 
-For each mRNA (indexed by *i*), the measured time series is represented by:
-
-$$
-\mathbf{R}_i = \left([mRNA]_i(t_1), [mRNA]_i(t_2), \dots, [mRNA]_i(T)\right)
-$$
-
-Its predicted value is modeled as a weighted combination of the effects of transcription factors (TFs) that regulate it.
-Each TF (indexed by *j*) contributes in two ways:
-
-- A **protein component** (when no phosphorylation site is reported) with time series \( TF_{i,j}(t) \)
-- A **PSite component** (when phosphorylation sites are available) with time series \( PSite_{k,j}(t) \) for each site
-  *k*
-
-These contributions are modulated by two sets of parameters:
-
-- **α-values**: For each mRNA, the impact of TF *j* is weighted by \( \alpha_{i,j} \)
-- **β-values**: For each TF, a vector of weights:
-
-  $$
-  \beta_j = \left( \beta_{0,j}, \beta_{1,j}, \dots, \beta_{K_j,j} \right)
-  $$
-
-Here, $ \beta_{0,j} $ multiplies the raw TF protein signal, and the remaining terms multiply phosphorylation site
-contributions.
----
-
-## Objective Function
-
-To estimate the best set of weights, we minimize the difference between measured and predicted expression over all genes
-and time points:
-
-$$
-\min_{\{\alpha,\beta\}} \quad \sum_i \sum_t \left( R_i(t) - \hat{R}_i(t) \right)^2
-$$
-
-This formulation supports multiple loss types (MSE, MAE, soft L1, Cauchy, etc.) implemented in both submodules.
-
----
-
-## Constraints
-
-### α-constraints (for each mRNA *i*):
-
-$$
-\sum_{j \in J_i} \alpha_{i,j} = 1, \quad 0 \le \alpha_{i,j} \le 1
-$$
-
-### β-constraints (for each TF *j*):
-
-$$
-\sum_{q=0}^{K_j} \beta_{q,j} = 1, \quad -2 \le \beta_{q,j} \le 2
-$$
-
-This ensures that weights are interpretable and stable.
-
----
-
-## Optimization Problem Summary
-
-The final optimization problem is:
-
-$$
-\min_{\{\alpha,\beta\}} \sum_i \sum_t \left( R_i(t) - \sum_{j\in J_i} \alpha_{i,j} \cdot TF_{i,j}(t) \cdot \left( \beta_{0,j} + \sum_k PSite_{k,j}(t) \cdot \beta_{k,j} \right) \right)^2
-$$
-
-subject to the constraints above. This enables estimation of regulatory influences in a biologically meaningful and
-data-driven manner.
-
----
-
-## Submodules
-
-### `evol/` — Global Evolutionary Optimization
-
-- Implements multi-objective optimization using `pymoo` (NSGA2, AGEMOEA, SMSEMOA)
-- Evaluates tradeoffs between fit error, α-constraint violation, and β-constraint violation
-- Outputs Excel summaries, static and interactive plots, and HTML reports
-
-### `local/` — Constrained Local Optimization
-
-- Implements deterministic solvers (e.g. SLSQP)
-- Faster and more interpretable for small- to medium-scale systems
-- Shares the same objective and constraint framework as `evol`
-- Generates the same reports and plots as the global module
-
----
-
-## Usage
-
-From one level top of project root:
+Install [Pixi](https://pixi.sh), then from the checkout:
 
 ```bash
-python -m phoskintime tfopt --mode evol
+pixi install -e dev
+pixi run -e dev check-import
+pixi run -e dev test
+TFOPT_CONFIG=notebooks/data/toy.toml pixi run tfopt-local
+TFOPT_CONFIG=notebooks/data/toy.toml pixi run tfopt-fitanalysis
+pixi run -e docs docs-build
 ```
 
-or
+For production, supply a TOML configuration: `python -m tfopt.local --conf /path/to/config.toml`. `python -m tfopt tfopt --mode local --conf ...` provides a CLI shortcut. TOML paths resolve relative to the selected configuration file. `TFOPT_CONFIG` also selects it. Default config points to user-supplied `data/` inputs; it does not silently substitute toy data.
 
-```bash
-python -m phoskintime tfopt --mode local
-```
+## Inputs and outputs
 
-Output will be saved in structured folders, including Excel files, plots, and an aggregated HTML report.
+- `input1`: TF signals, columns `GeneID`, `Psite`, then numeric time series. Legacy behavior treats the first S_/T_/Y_ row for each TF as its protein proxy, and subsequent rows as phosphosite signals. Fourteen or more time columns drop the first five. Missing TF signals may fall back to matching mRNA rows. See the input tutorial before preparing biological data.
+- `input3`: mRNA, `GeneID` and numeric time columns.
+- `input4`: `Source` TF and `Target` gene edges.
+
+Outputs include `tfopt_results.xlsx` (Alpha Values, Beta Values, Observed, Estimated, Residuals, Optimization Results), multistart CSV/NPZ, fit plots, TF effect plots, fit-analysis figures, LaTeX tables/figures and `report.html`. Diagnostics separate data loss, regularization, constraint penalty and actual SSE. MAPE excludes observations whose absolute value is <=1e-8, returning NaN if none remain.
+
+## Solvers and compatibility
+
+Default JAXopt LBFGSB uses a feasible box parameterization. `projected-gradient` projects each bounded affine-sum group and supports signed beta values. `non-negative` explicitly restricts beta to nonnegative values. `unconstrained` uses LBFGS and reports any resulting infeasibility. SLSQP/trust-constr are explicitly unsupported; no silent substitutions. There are no active evolutionary backends.
+
+MAE and elastic-net L1 are nonsmooth and remain exact. Use ProjectedGradient, or explicitly opt into quasi-Newton limitations with `allow_nonsmooth=true`. The production default retains loss 5 with ProjectedGradient; the toy config uses smooth MSE with LBFGSB. Nonnegative clipping can itself be nonsmooth at zero. Success requires a finite objective, solver convergence and independently measured feasibility.
+
+## Documentation and provenance
+
+Read [architecture](docs/Documentation/architecture.md), [migration comparison](docs/Documentation/migration.md), [configuration](docs/Documentation/configuration.md) and the [ten tutorials](notebooks/README.md). Documentation is configured for https://bibymaths.github.io/TFOpt; this is not a claim of an existing deployment.
+
+The upstream scientific implementation and comments retain Minna Normann's authorship and Abhinav Mishra's subsequent work. Standalone licensing must be confirmed before redistribution; see [provenance](docs/Documentation/migration.md). No KinOpt DOI or license is asserted for TFOpt.
+
+## Dashboard and scientific analysis
+
+Use `pixi run -e viz tfopt-dashboard` to inspect fitted workbooks, TF protein/phosphosite components, target dominance, signed regulatory loads, fixed-parameter TF-removal sensitivity and directed TF–mRNA networks. This interface is read-only and does not refit the model. Raw signals are optional for workbook inspection, but missing required signals are reported rather than replaced with zeros.
+
+Scientific CLI tasks: `tfopt-network-readout`, `tfopt-network-viz`, `tfopt-curve-similarity` and `tfopt-diagrams`. See [analysis methodology](docs/Documentation/analysis.md), [dashboard usage](app/README.md) and [script commands](scripts/README.md). Graphviz/gravis/Streamlit are optional viz dependencies; the optimizer remains unchanged.
