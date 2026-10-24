@@ -7,3 +7,5 @@ Regression tests compare all seven losses against captured original Numba result
 Notebooks execute in fresh kernels against deterministic data. Outputs stay under notebooks/outputs/. Tests must never treat zero tests, skipped tests or nonconverged fits as validation success.
 
 See the [executed validation report](validation.md) for results, coverage scope and remaining limits.
+
+New interface tests cover the exporter schema, identifier/time alignment, raw-signal reconstruction versus compute_predictions, signed and missing contributions, regulator removal, Fréchet curves, graph construction, optional renderer errors, root cleanup and contributor consistency. `pixi run -e full python -m tests.dashboard_smoke` executes Streamlit without a browser, including data loading, controls, empty graphs and read-only checks. Generate diagrams and figures with the documented toy commands to exercise optional renderers.

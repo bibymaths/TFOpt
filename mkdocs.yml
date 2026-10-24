@@ -1,7 +1,7 @@
 site_name: TFOpt
 site_url: https://bibymaths.github.io/TFOpt
 site_description: Transcription-factor regulatory contributions to time-resolved mRNA expression.
-site_author: Julius Normann and Abhinav Mishra
+site_author: Minna Normann and Abhinav Mishra
 repo_url: https://github.com/bibymaths/TFOpt
 use_directory_urls: false
 
@@ -45,6 +45,7 @@ nav:
       - TF Optimization: Documentation/tfopt/README.md
       - Plotting: Documentation/plotting/README.md
       - Scripts: Documentation/scripts.md
+      - Dashboard & Scientific Analysis: Documentation/analysis.md
       - Docker: Documentation/docker.md
       - Testing: Documentation/testing.md
       - Metrics & Distance Measures: Documentation/metrics.md
@@ -96,4 +97,4 @@ watch:
   - config
   - processing
 
-copyright: "TFOpt contributors — Julius Normann and Abhinav Mishra"
+copyright: "TFOpt contributors — Minna Normann and Abhinav Mishra"

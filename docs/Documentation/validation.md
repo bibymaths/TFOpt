@@ -38,3 +38,32 @@ The only warning in the final pytest run is JAXopt's upstream maintenance deprec
 The ranking and collapsed-stick convergence regressions were reproduced before the fixes. The updated suite passes **26 tests**, including polishing selection, feasible-fit ranking despite roundoff-sized violations, recovery from a collapsed alpha stick, and truthful failure reporting when refinement exhausts its iteration budget. `pixi run -e dev test-cov`, `pixi run -e dev check-import`, `pixi run -e docs docs-build`, the native toy pipeline and `git diff --check` passed after these fixes. The updated in-process total coverage is 49%.
 
 LBFGSB now checks original-parameter projected stationarity before success and explicitly records any ProjectedGradient refinement. The toy pipeline retains MSE approximately 2.1e-15, zero constraint violation and projected-gradient infinity norm approximately 1.56e-8.
+
+## Dashboard and scientific-script follow-up
+
+The organizational reference for the read-only dashboard and all four scientific interfaces is KinOpt commit `78fb06edc2040b8a1716d3917962279c30c7b9c6`. Reference-to-interface mapping and deliberate scientific differences are documented in the app/scripts READMEs and [analysis methodology](analysis.md).
+
+Executed validations:
+
+| Command / check | Result |
+| --- | --- |
+| `pixi run -e dev check-import` | Passed; new fit-analysis modules import without optional visualization packages |
+| `pixi run -e dev test` | 53 passed |
+| `pixi run -e dev test-cov` | 53 passed; 58% total in-process coverage |
+| `pixi run -e docs docs-build` | Passed, no documentation issues |
+| `TFOPT_CONFIG=notebooks/data/toy.toml pixi run tfopt-local` | Passed; original numerical pipeline and reports retained |
+| `pixi run -e full tfopt-network-readout --conf notebooks/data/toy.toml --out-dir notebooks/outputs/analysis` | Passed; nine analysis CSV tables |
+| `pixi run -e full tfopt-curve-similarity --conf notebooks/data/toy.toml --out-dir notebooks/outputs/analysis` | Passed; five aligned complete curves, row rankings and summary CSV |
+| `pixi run -e full tfopt-network-viz --readout-dir notebooks/outputs/analysis --out-dir notebooks/outputs/analysis --formats png svg pdf` | Passed; ten figure families in three formats |
+| `pixi run -e full tfopt-diagrams --conf notebooks/data/toy.toml --out-dir notebooks/outputs/analysis` | Passed; two nonempty PNG diagrams with configured bounds and variable site counts |
+| `pixi run -e full python -m tests.dashboard_smoke` | Passed; startup, data loading, five tabs, optional alpha redistribution, empty graphs, missing signals, file-hash read-only checks |
+| Headless `pixi run -e viz tfopt-dashboard --server.headless=true --server.address=127.0.0.1 --server.port=8507 --browser.gatherUsageStats=false` | Passed; health endpoint returned 200/ok and application HTML served; test server stopped afterward |
+| `pixi install --locked -e viz` | Passed against regenerated lockfile |
+| Runtime AST and root/contributor audits | Passed; no obsolete runtime imports/roots or obsolete contributor given-name references in maintained files |
+| Optimization-code comparison | AST unchanged except module attribution text |
+| Generated output checks | Eleven CSVs, thirty publication figures and two diagrams are nonempty and ignored by Git |
+| `git diff --check` | Passed |
+
+The optional viz feature adds Streamlit, gravis, pydot, Graphviz and a setuptools compatibility constraint. JAX, JAXlib, JAXopt, NumPy, SciPy and Pandas lockfile versions remain unchanged. The existing docs environment required a clean locked reinstall after the dependency update; the subsequent docs build passed.
+
+Remaining limits: optional gravis uses deprecated pkg_resources and therefore requires setuptools below 81. Upstream plotting/JAXopt deprecation warnings remain. Browser-free tests exercise application computation and rendering calls, not browser-side JavaScript interaction. Production biological datasets and macOS execution were not newly validated. No new optimization backend or refitting behavior was introduced; missing required raw signals remain explicitly unavailable.

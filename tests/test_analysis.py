@@ -1,0 +1,161 @@
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import pytest
+from tfopt.fitanalysis.workbook import load_workbook, time_grid, legacy_signals
+from tfopt.fitanalysis.regulatory import analyze, remove_regulator, windows
+from tfopt.fitanalysis.curves import discrete_frechet, curve_similarity
+from tfopt.fitanalysis.networks import build_network
+
+ROOT=Path(__file__).resolve().parents[1]
+RAW=ROOT/'notebooks/data/input1.csv'
+
+
+def test_exporter_schema_and_prediction_agreement(workbook_file,problem):
+    path,x=workbook_file
+    workbook=load_workbook(path)
+    result=analyze(workbook,RAW,lower_bound=-2,upper_bound=2)
+    assert not result.warnings
+    expected=workbook.estimated.to_numpy()
+    np.testing.assert_allclose(np.stack([result.targets[g]['prediction'] for g in workbook.observed.index]),expected,atol=1e-12)
+    assert result.tables['regulatory_effect_summary']['complete'].all()
+    assert (result.components['TF1']['values'][1]<0).all() # signed site beta retained
+    assert len(result.components['TF0']['values'])==1 # no additional sites
+    np.testing.assert_allclose(result.effects['TF0'],problem['args'][2][0])
+    assert set(result.tables['protein_phosphosite_components']['component'])=={'protein','phosphosite'}
+
+
+def test_row_and_time_column_alignment(workbook_file):
+    sheets=pd.read_excel(workbook_file[0],sheet_name=None)
+    sheets['Estimated']=sheets['Estimated'].iloc[::-1][list(reversed(sheets['Estimated'].columns))]
+    workbook=load_workbook(sheets)
+    np.testing.assert_allclose(workbook.observed,workbook.estimated,atol=1e-12)
+    columns,times=time_grid(pd.DataFrame(columns=['mRNA','x3','x1','x2']),[1.,3.,11.])
+    assert columns==['x1','x2','x3']
+    np.testing.assert_array_equal(times,[1,3,11])
+    _,times=time_grid(pd.DataFrame(columns=['mRNA','11','1','3']))
+    np.testing.assert_array_equal(times,[1,3,11])
+
+
+@pytest.mark.parametrize('columns,times', [(['mRNA','x1','x3'],[1,2,3]),(['mRNA','x1','x2'],[1]),
+                                          (['mRNA','one','two'],None),(['mRNA','1','1.0'],None),
+                                          (['mRNA','x1','x2'],[2,1])])
+def test_invalid_time_grids(columns,times):
+    with pytest.raises(ValueError):time_grid(pd.DataFrame(columns=columns),times)
+
+
+@pytest.mark.parametrize('change', ['missing_sheet','duplicate_target','duplicate_beta','invalid_alpha','missing_protein_beta','empty_timeseries'])
+def test_malformed_workbooks(workbook_file,change):
+    sheets=pd.read_excel(workbook_file[0],sheet_name=None)
+    if change=='missing_sheet':del sheets['Alpha Values']
+    elif change=='duplicate_target':sheets['Observed']=pd.concat([sheets['Observed'],sheets['Observed'].iloc[:1]])
+    elif change=='duplicate_beta':sheets['Beta Values']=pd.concat([sheets['Beta Values'],sheets['Beta Values'].iloc[:1]])
+    elif change=='invalid_alpha':sheets['Alpha Values'].loc[0,'Value']=np.nan
+    elif change=='missing_protein_beta':sheets['Beta Values']=sheets['Beta Values'].drop(index=1)
+    else:
+        sheets['Observed']=sheets['Observed'].iloc[:0]
+        sheets['Estimated']=sheets['Estimated'].iloc[:0]
+    with pytest.raises(ValueError):load_workbook(sheets)
+
+
+def test_missing_signals_are_not_silently_zeroed(workbook_file):
+    workbook=load_workbook(workbook_file[0])
+    absent=analyze(workbook)
+    assert not absent.effects and absent.warnings
+    assert np.isnan(absent.targets['G0']['prediction']).all()
+    raw=pd.read_csv(RAW)
+    raw=raw[~((raw['GeneID']=='TF1')&(raw['Psite']=='S_1'))]
+    partial=analyze(workbook,raw)
+    assert 'TF1' not in partial.effects
+    assert np.isnan(partial.targets['G3']['prediction']).all()
+    assert np.isfinite(partial.targets['G0']['prediction']).all()
+    load=partial.tables['regulatory_load'].set_index('TF')
+    assert np.isnan(load.loc['TF1','total_load_auc_abs'])
+    assert partial.tables['protein_phosphosite_components']['required_missing'].any()
+    assert partial.tables['knockout_effects'].query("mRNA == 'G3'")['delta_auc'].isna().all()
+
+
+def test_legacy_prefix_drop_and_full_rna_fallback(workbook_file):
+    workbook=load_workbook(workbook_file[0])
+    original=pd.read_csv(RAW)
+    raw=original[['GeneID','Psite']].copy()
+    values=np.c_[np.full((len(raw),5),999.), original.drop(columns=['GeneID','Psite']).to_numpy()]
+    for i in range(14):raw[f'x{i+1}']=values[:,i]
+    result=analyze(workbook,raw)
+    np.testing.assert_allclose(result.targets['G4']['prediction'],workbook.estimated.loc['G4'])
+    # Original loader can use an mRNA row only when that TF has no accepted input1 row.
+    raw=original[original['GeneID']!='TF0']
+    fallback=original[original['GeneID']=='TF0'].drop(columns='Psite')
+    result=analyze(workbook,raw,fallback)
+    assert result.targets['G0']['complete']
+    assert 'input3 mRNA fallback' in result.tables['protein_phosphosite_components']['source'].tolist()
+    assert legacy_signals(None,workbook.observed,9,fallback)==({}, {})
+
+
+def test_empty_edges_and_zero_signals(workbook_file):
+    sheets=pd.read_excel(workbook_file[0],sheet_name=None)
+    sheets['Alpha Values']=sheets['Alpha Values'].iloc[:0]
+    sheets['Beta Values']=sheets['Beta Values'].iloc[:0]
+    result=analyze(load_workbook(sheets))
+    assert result.tables['regulatory_load'].empty
+    assert not build_network(result.tables['edge_contributions'])
+    workbook=load_workbook(workbook_file[0])
+    raw=pd.read_csv(RAW)
+    raw.loc[raw['GeneID']=='TF0',raw.columns[2:]]=0.
+    result=analyze(workbook,raw)
+    g0=result.tables['target_dominant_regulators'].set_index('mRNA').loc['G0']
+    assert g0['complete'] and pd.isna(g0['dominant_overall'])
+    np.testing.assert_array_equal(result.targets['G0']['prediction'],np.zeros(9))
+    assert set(windows(2,3,3)['early']).isdisjoint(windows(2,3,3)['late'])
+
+
+def test_removal_clips_after_summing_and_optional_renormalization():
+    c=np.array([[2.,-1.,0.],[-3.,2.,0.]])
+    np.testing.assert_array_equal(remove_regulator(c,[.5,.5],0),[0,2,0])
+    np.testing.assert_array_equal(remove_regulator(c,[.5,.5],1),[2,0,0])
+    np.testing.assert_array_equal(remove_regulator(c,[.5,.5],0,True),[0,4,0])
+    np.testing.assert_array_equal(remove_regulator(c[:1],[1.],0,True),[0,0,0])
+    with pytest.raises(ValueError):remove_regulator(c,[1.],0)
+
+
+def test_negative_effects_and_network_roles(workbook_file):
+    sheets=pd.read_excel(workbook_file[0],sheet_name=None)
+    beta=sheets['Beta Values'];mask=beta['TF']=='TF1'
+    beta.loc[mask,'Value']=[-1.,2.]
+    raw=pd.read_csv(RAW)
+    raw.loc[(raw['GeneID']=='TF1')&(raw['Psite']=='S_protein'),raw.columns[2:]]=2.
+    raw.loc[(raw['GeneID']=='TF1')&(raw['Psite']=='S_1'),raw.columns[2:]]=0.
+    result=analyze(load_workbook(sheets),raw)
+    assert (result.effects['TF1']<0).all()
+    assert (result.tables['knockout_effects'].query("TF == 'TF1' and mRNA == 'G3'")['delta_auc']<0).all()
+    graph=build_network(result.tables['edge_contributions'])
+    assert graph.nodes['tf::TF1']['kind']=='TF' and graph.nodes['target::G3']['kind']=='mRNA'
+    assert graph['tf::TF1']['target::G3']['sign']==-1
+    assert not build_network(result.tables['edge_contributions'],min_alpha=2.)
+    unknown=build_network(analyze(load_workbook(sheets)).tables['edge_contributions'])
+    assert unknown['tf::TF1']['target::G3']['sign'] is None
+
+
+@pytest.mark.parametrize('a,b,distance', [([[0,0],[2,2]],[[0,0],[2,2]],0.),([[0,0],[2,2]],[[0,1],[2,3]],1.),([[0,0]],[[3,4]],5.)])
+def test_frechet_known_curves(a,b,distance):
+    assert discrete_frechet(a,b)==pytest.approx(distance)
+    assert discrete_frechet(b,a)==pytest.approx(distance)
+
+
+def test_frechet_alignment_irregular_time_and_missing_flags():
+    obs=pd.DataFrame({'mRNA':['A','B','C'],'x1':[0.,1.,0.],'x2':[1.,2.,np.nan],'x3':[2.,3.,2.]})
+    est=obs.iloc[[1,0]].copy()
+    rows,summary=curve_similarity(obs,est,[1,3,11])
+    rows=rows.set_index('mRNA')
+    assert rows.loc['A','frechet']==rows.loc['B','frechet']==0.
+    assert rows.loc['C','missing_estimated'] and not rows.loc['C','valid']
+    assert pd.isna(rows.loc['C','frechet_rank'])
+    assert summary.set_index('Metric').loc['computed','Value']==2
+    with pytest.raises(ValueError):discrete_frechet([],[[0,0]])
+    with pytest.raises(ValueError):discrete_frechet([[0,np.nan]],[[0,0]])
+
+
+def test_bound_pressure_respects_asymmetric_configuration(workbook_file):
+    result=analyze(load_workbook(workbook_file[0]),RAW,lower_bound=-.2,upper_bound=1.2)
+    beta=result.tables['beta_bound_pressure'].query("TF == 'TF1'")
+    assert beta['at_bound'].all()

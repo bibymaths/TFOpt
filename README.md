@@ -1,6 +1,6 @@
 # TFOpt — Transcription Factor Optimization
 
-TFOpt was originally developed by **Julius Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.
+TFOpt was originally developed by **Minna Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.
 
 TFOpt independently estimates transcription-factor contributions to time-resolved mRNA expression. It shares KinOpt's repository architecture and developer workflow while retaining TF-specific signals, parameters and diagnostics.
 
@@ -45,4 +45,10 @@ MAE and elastic-net L1 are nonsmooth and remain exact. Use ProjectedGradient, or
 
 Read [architecture](docs/Documentation/architecture.md), [migration comparison](docs/Documentation/migration.md), [configuration](docs/Documentation/configuration.md) and the [ten tutorials](notebooks/README.md). Documentation is configured for https://bibymaths.github.io/TFOpt; this is not a claim of an existing deployment.
 
-The upstream scientific implementation and comments retain Julius Normann's authorship and Abhinav Mishra's subsequent work. Standalone licensing must be confirmed before redistribution; see [provenance](docs/Documentation/migration.md). No KinOpt DOI or license is asserted for TFOpt.
+The upstream scientific implementation and comments retain Minna Normann's authorship and Abhinav Mishra's subsequent work. Standalone licensing must be confirmed before redistribution; see [provenance](docs/Documentation/migration.md). No KinOpt DOI or license is asserted for TFOpt.
+
+## Dashboard and scientific analysis
+
+Use `pixi run -e viz tfopt-dashboard` to inspect fitted workbooks, TF protein/phosphosite components, target dominance, signed regulatory loads, fixed-parameter TF-removal sensitivity and directed TF–mRNA networks. This interface is read-only and does not refit the model. Raw signals are optional for workbook inspection, but missing required signals are reported rather than replaced with zeros.
+
+Scientific CLI tasks: `tfopt-network-readout`, `tfopt-network-viz`, `tfopt-curve-similarity` and `tfopt-diagrams`. See [analysis methodology](docs/Documentation/analysis.md), [dashboard usage](app/README.md) and [script commands](scripts/README.md). Graphviz/gravis/Streamlit are optional viz dependencies; the optimizer remains unchanged.
