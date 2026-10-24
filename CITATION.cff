@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Please acknowledge both contributors when using TFOpt; no archival DOI is assigned here."
+title: "TFOpt: Transcription Factor Optimization Framework"
+type: software
+authors:
+  - family-names: Normann
+    given-names: Julius
+  - family-names: Mishra
+    given-names: Abhinav
+repository-code: "https://github.com/bibymaths/TFOpt"
+abstract: "Transcription-factor contributions to mRNA time-series expression, originally developed by Julius Normann and subsequently extended and refined by Abhinav Mishra."

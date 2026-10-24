@@ -1,0 +1,6 @@
+/* Twin repository typography and readable scientific content. */
+:root { --md-primary-fg-color: #4051b5; }
+.md-typeset { font-size: .82rem; line-height: 1.65; }
+.md-typeset table:not([class]) { font-size: .72rem; }
+.md-typeset h1, .md-typeset h2 { font-weight: 600; }
+.md-typeset .arithmatex { overflow-x: auto; }

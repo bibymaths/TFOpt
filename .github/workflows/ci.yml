@@ -1,0 +1,15 @@
+name: Scientific validation
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.9.4
+        with:
+          pixi-version: v0.83.0
+          environments: dev docs
+      - run: pixi run -e dev check-import
+      - run: pixi run -e dev test-cov
+      - run: pixi run -e docs docs-build
+      - run: TFOPT_CONFIG=notebooks/data/toy.toml pixi run tfopt-local
