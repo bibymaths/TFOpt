@@ -17,8 +17,11 @@ def _get_constraint_violation(res):
 
 def _result_sort_key(res):
     feasible = bool(getattr(res, 'feasible', _get_constraint_violation(res) <= 1e-8))
-    return (not feasible, not bool(getattr(res,'success',False)), _get_constraint_violation(res),
-            float(res.fun) if np.isfinite(res.fun) else np.inf, float(getattr(res,'runtime_s',np.inf)))
+    violation = _get_constraint_violation(res)
+    objective = float(res.fun) if np.isfinite(res.fun) else np.inf
+    quality = (objective, violation) if feasible else (violation, objective)
+    return (not feasible, not bool(getattr(res,'success',False)), *quality,
+            float(getattr(res,'runtime_s',np.inf)))
 
 
 def _clip_to_bounds(x,bounds):
@@ -75,8 +78,19 @@ class _Engine:
         self.geometry=ParameterGeometry(bounds,regs,starts,counts,n_genes,n_reg,lin_cons)
         self.tol,self.feasibility_tol=tol,feasibility_tol
         self.fun=lambda x: objective_wrapper(x,*args)
+        def original_stationarity(x):
+            gradient = jax.grad(self.fun)(x)
+            residual = x - self.geometry.project(x - gradient)
+            return jnp.max(jnp.abs(residual)), jnp.all(jnp.isfinite(gradient))
+        self.original_stationarity = jax.jit(original_stationarity)
         if self.method=='lbfgsb':
             self.solver=jaxopt.LBFGSB(fun=lambda z:self.fun(self.geometry.decode(z)),maxiter=maxiter,tol=tol)
+            # A collapsed stick can hide feasible descent directions from LBFGSB.
+            # Refine when box convergence is not confirmed in original parameters.
+            self.refinement_solver = jaxopt.ProjectedGradient(
+                fun=self.fun, projection=self.geometry.project,
+                maxiter=maxiter, tol=tol, acceleration=False,
+            )
         elif self.method in ('projected-gradient','non-negative'):
             self.solver=jaxopt.ProjectedGradient(fun=self.fun,projection=self.geometry.project,maxiter=maxiter,tol=tol,acceleration=False)
         else:
@@ -98,13 +112,40 @@ class _Engine:
                 step=self.solver.run(jnp.asarray(x0,dtype=jnp.float64));x=step.params
             error=float(step.state.error);nit=int(step.state.iter_num)
             failed=bool(getattr(step.state,'failed_linesearch',False))
+        projected_error, finite_gradient = self.original_stationarity(jnp.asarray(x))
+        projected_error, finite_gradient = float(projected_error), bool(finite_gradient)
+        refinement_method, refinement_nit = None, 0
+        solver_converged = np.isfinite(error) and error <= self.tol and not failed
+        if (self.method == 'lbfgsb' and solver_converged and finite_gradient
+                and np.isfinite(float(self.fun(x))) and projected_error > self.tol):
+            step = self.refinement_solver.run(jnp.asarray(x))
+            x = step.params
+            refinement_method = 'projected-gradient'
+            refinement_nit = int(step.state.iter_num)
+            nit += refinement_nit
+            error = float(step.state.error)
+            failed = bool(getattr(step.state, 'failed_linesearch', False))
+            projected_error, finite_gradient = self.original_stationarity(x)
+            projected_error, finite_gradient = float(projected_error), bool(finite_gradient)
         x=np.asarray(x);fun=float(self.fun(x));violation=geom.violation(x)
         feasible=violation<=self.feasibility_tol
         converged=np.isfinite(error) and error<=self.tol and not failed
+        if self.method == 'lbfgsb':
+            converged = converged and finite_gradient and projected_error <= self.tol
+        final_error = float(np.maximum(error, projected_error)) if self.method == 'lbfgsb' else error
         success=bool(np.isfinite(fun) and converged and feasible)
+        message = 'Converged and feasible'
+        if refinement_method is not None:
+            message += ' after projected-gradient refinement'
+        if not success:
+            message = (f'converged={converged}, feasible={feasible}, '
+                       f'projected_gradient_inf={projected_error}, failed_linesearch={failed}')
+            if refinement_method is not None:
+                message += '; projected-gradient refinement did not establish convergence'
         return SimpleNamespace(x=x,fun=fun,success=success,status=0 if success else 1,
-            message='Converged and feasible' if success else f'converged={converged}, feasible={feasible}, failed_linesearch={failed}',
-            nit=nit,constr_violation=violation,final_error=error,feasible=feasible,
+            message=message, nit=nit,constr_violation=violation,final_error=final_error,feasible=feasible,
+            solver_error=error, projected_gradient_inf=projected_error, finite_gradient=finite_gradient,
+            refinement_method=refinement_method, refinement_nit=refinement_nit,
             runtime_s=perf_counter()-begin,method=self.method,penalized_fun=fun,constraint_penalty=0.)
 
 

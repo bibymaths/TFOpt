@@ -32,3 +32,9 @@ The only warning in the final pytest run is JAXopt's upstream maintenance deprec
 - The configured GitHub Pages URL could not be checked because network policy denies that host. A manual Pages workflow is supplied, but no deployment was performed.
 - Both CODEOWNERS accounts exist; repository collaborator permissions could not be checked through the blocked GitHub API. `@Normann-BPh` displayed the profile name “Minna”; a maintainer must confirm identity and write access before relying on review assignment.
 - Cloud install/start instructions are saved as a draft. Saving does not publish the prepared environment or prove restoration in a new task.
+
+## PR review follow-up
+
+The ranking and collapsed-stick convergence regressions were reproduced before the fixes. The updated suite passes **26 tests**, including polishing selection, feasible-fit ranking despite roundoff-sized violations, recovery from a collapsed alpha stick, and truthful failure reporting when refinement exhausts its iteration budget. `pixi run -e dev test-cov`, `pixi run -e dev check-import`, `pixi run -e docs docs-build`, the native toy pipeline and `git diff --check` passed after these fixes. The updated in-process total coverage is 49%.
+
+LBFGSB now checks original-parameter projected stationarity before success and explicitly records any ProjectedGradient refinement. The toy pipeline retains MSE approximately 2.1e-15, zero constraint violation and projected-gradient infinity norm approximately 1.56e-8.
