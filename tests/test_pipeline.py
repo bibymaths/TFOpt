@@ -40,6 +40,7 @@ def test_end_to_end(tmp_path):
     metrics=json.loads((out/'diagnostics.json').read_text())
     assert metrics['success'] and metrics['MSE']<1e-10 and metrics['constraint_violation']<1e-8
     assert metrics['start_seed']==7 and metrics['accepted']  # DECISIONS_T6 4: configured start seed
+    assert not (tmp_path/'results/ode/tfopt_results.xlsx').exists()  # no copy unless explicitly asked for
     workbook=pd.ExcelFile(out/'tfopt_results.xlsx')
     assert {'Alpha Values','Beta Values','Observed','Estimated','Residuals','Optimization Results'}<=set(workbook.sheet_names)
     beta=pd.read_excel(workbook,sheet_name='Beta Values')
@@ -59,3 +60,14 @@ def test_start_seed_changes_starting_values(problem):
     b=get_optimization_parameters(obs,prot,nreg,T,labels,counts,-2,2,regulators=regs,seed=7)[0]
     c=get_optimization_parameters(obs,prot,nreg,T,labels,counts,-2,2,regulators=regs,seed=8)[0]
     np.testing.assert_array_equal(a,b);assert not np.array_equal(a,c)
+
+
+def test_ode_export_is_opt_in_and_never_overwrites(tmp_path):
+    from tfopt.local.exporter.sheetutils import export_to_ode_data_dir
+    out=tmp_path/'results/tfopt_results.xlsx';out.parent.mkdir();out.write_bytes(b'new')
+    ode=tmp_path/'data';ode.mkdir()
+    assert export_to_ode_data_dir(out,ode,enabled=False) is None and not (ode/out.name).exists()
+    assert export_to_ode_data_dir(out,ode,enabled=True)==ode/out.name and (ode/out.name).read_bytes()==b'new'
+    (ode/out.name).write_bytes(b'input data')
+    assert export_to_ode_data_dir(out,ode,enabled=True) is None
+    assert (ode/out.name).read_bytes()==b'input data'

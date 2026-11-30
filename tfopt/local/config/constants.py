@@ -41,6 +41,8 @@ MS_TIME_POINTS = np.asarray(
     _CFG.get("ms_time_points", [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]),
     dtype=float,
 )
+# Copy the results workbook into ode_data_dir (never over an existing file); off unless explicitly asked for
+COPY_TO_ODE_DATA_DIR = bool(_CFG.get("copy_to_ode_data_dir", False))
 # Seed of the starting values (alpha, beta) drawn before the multistart (DECISIONS_T6 4)
 START_SEED = int(_CFG.get("start_seed", 0))
 # T6: base series X_i of each TF ("protein_then_mrna" | "mrna" | "legacy_first_site") and MS->RNA alignment

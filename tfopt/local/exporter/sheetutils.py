@@ -80,6 +80,29 @@ def save_results_to_excel(
         df_metrics.to_excel(writer, sheet_name="Optimization Results", index=False)
 
 
+def export_to_ode_data_dir(out_file, ode_data_dir, enabled=False):
+    """Copy the results workbook into ode_data_dir only when explicitly enabled, never over an existing file.
+
+    ode_data_dir may hold the input data of a downstream model (e.g. PhosKinTime's data/tfopt_results.xlsx), so the
+    copy is opt-in (``copy_to_ode_data_dir``) and an existing file there is left untouched. Returns the new path, or
+    None when nothing was copied.
+    """
+    import logging
+    import shutil
+    log = logging.getLogger("tfopt.export")
+    if not enabled:
+        log.info("Results workbook not copied to %s (copy_to_ode_data_dir = false)", ode_data_dir)
+        return None
+    target = Path(ode_data_dir) / Path(out_file).name
+    if target.exists():
+        log.warning("Not copying the results workbook: %s exists and is never overwritten", target)
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(out_file, target)
+    log.info("Results workbook copied to %s", target)
+    return target
+
+
 def export_multistart_results(results):
     """
     Export multiple multistart optimization results to an Excel file.
