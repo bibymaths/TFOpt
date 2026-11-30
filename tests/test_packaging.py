@@ -45,7 +45,7 @@ def test_imported_third_party_packages_are_declared():
     import ast
     import sys
     declared = {"sklearn" if n == "scikit-learn" else n for n in _requirements()} | {"jaxlib"}
-    optional = {"gravis"}
+    optional = {"gravis", "pydot"}  # optional viz extras, imported on use
     found = set()
     for path in (ROOT / "tfopt").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):

@@ -1,19 +1,19 @@
-"""TFOpt diagrams adapted from the two TF-specific functions in KinOpt.
+"""Model diagrams of TFOpt's contribution and constraint structure (``tfopt diagram``).
 
-Reference: bibymaths/KinOpt, 78fb06edc2040b8a1716d3917962279c30c7b9c6,
-scripts/make_kinopt_diagram.py. No kinase/global-model diagrams are included.
+Adapted from the two TF-specific functions in KinOpt's former scripts/make_kinopt_diagram.py
+(bibymaths/KinOpt, 78fb06edc2040b8a1716d3917962279c30c7b9c6); formerly TFOpt's scripts/make_tfopt_diagram.py.
+Rendering needs Graphviz and pydot (optional: ``pixi run -e viz``); with ``outfile=None`` the DOT text is returned
+without a renderer.
 """
 from pathlib import Path
 import shutil
 import subprocess
 import numpy as np
-from tfopt.fitanalysis.workbook import analysis_config
 
 
 def _parameters(tf_psites, n_tfs, lower, upper):
-    cfg = analysis_config()
-    lower = cfg.get('lower_bound', -4.) if lower is None else lower
-    upper = cfg.get('upper_bound', 4.) if upper is None else upper
+    if lower is None or upper is None:
+        raise ValueError('Pass the beta bounds (lower_bound, upper_bound) from the configuration')
     counts = [int(tf_psites)]*n_tfs if isinstance(tf_psites, int) else list(tf_psites)
     if n_tfs < 1 or len(counts) != n_tfs or any(int(n)!=n or n<0 for n in counts):
         raise ValueError('Provide a nonnegative phosphosite count for each TF')
@@ -27,7 +27,7 @@ def _render_dot(dot_str, outfile, *, fmt='png', engine='dot'):
         raise ValueError('Diagram format must be png, svg or pdf')
     executable = shutil.which(engine)
     if executable is None:
-        raise RuntimeError('Graphviz renderer missing. Use `pixi run -e viz tfopt-diagrams` or install Graphviz.')
+        raise RuntimeError('Graphviz renderer missing. Use `pixi run -e viz tfopt diagram` or install Graphviz.')
     try:
         import pydot
     except ImportError as exc:
@@ -219,24 +219,3 @@ def make_tfopt_constraints_graph_dot(
     if outfile is not None:
         _render_dot(dot_str, outfile, fmt=fmt, engine=engine)
     return dot_str
-
-
-def main(argv=None):
-    import argparse
-    cli=argparse.ArgumentParser(description='Generic TFOpt contribution and constraint diagrams')
-    cli.add_argument('--conf', type=Path)
-    cli.add_argument('--out-dir', type=Path, default=Path('results_scripts/tfopt'))
-    cli.add_argument('--psites', default='0,2', help='Comma-separated illustrative site counts, one per TF')
-    cli.add_argument('--format', default='png', choices=['png','svg','pdf'])
-    cli.add_argument('--dpi', type=int, default=300)
-    args=cli.parse_args(argv)
-    cfg=analysis_config(args.conf)
-    counts=[int(n) for n in args.psites.split(',')]
-    options=dict(tf_psites=counts,n_tfs=len(counts),lower_bound=cfg.get('lower_bound',-4.),upper_bound=cfg.get('upper_bound',4.),dpi=args.dpi)
-    for function,name in [(make_tfopt_diagram_dot,'tfopt_diagram'),(make_tfopt_constraints_graph_dot,'tfopt_constraints')]:
-        function(str(args.out_dir/(name+'.'+args.format)),fmt=args.format,**options)
-    print('Wrote TFOpt diagrams to',args.out_dir)
-
-
-if __name__=='__main__':
-    main()

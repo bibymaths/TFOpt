@@ -55,10 +55,7 @@ zensical = ">=0.0.42,<0.0.43"
 
 [tasks]
 tfopt-dashboard = "PYTHONPATH=. streamlit run app/tfopt.py"
-tfopt-network-readout = "python -m scripts.tfopt_network_readout"
-tfopt-network-viz = "python -m scripts.tfopt_network_viz"
-tfopt-curve-similarity = "python -m scripts.curve_similarity"
-tfopt-diagrams = "python -m scripts.make_tfopt_diagram"
+tfopt = "python -m tfopt"
 tfopt-local = "python -m tfopt.local"
 tfopt-fitanalysis = "python -m tfopt.fitanalysis"
 check-import = "python -m tests.check_imports"

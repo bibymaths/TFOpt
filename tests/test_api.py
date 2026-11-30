@@ -123,7 +123,8 @@ def test_tfopt_local_help_without_config_and_clear_error(tmp_path):
     env = {'TFOPT_CONFIG': str(tmp_path / 'missing.toml')}
     h = subprocess.run([sys.executable, '-m', 'tfopt.local', '--help'], cwd=ROOT, capture_output=True, text=True,
                        env={**os.environ, **env})
-    assert h.returncode == 0 and '--config' in h.stdout and '--prediction_transform' in h.stdout
+    assert h.returncode == 0 and all(o in h.stdout for o in ('--config', '--prediction_transform', '--method',
+                                                             '--copy_to_ode_data_dir', '--lower_bound', '--loss_type'))
     r = subprocess.run([sys.executable, '-m', 'tfopt.local'], cwd=ROOT, capture_output=True, text=True,
                        env={**os.environ, **env})
     assert r.returncode == 2 and 'no configuration found' in r.stderr
@@ -140,3 +141,35 @@ def test_no_built_in_time_grid():
     from tfopt.processing.tfseries import build_tf_series
     with pytest.raises(ValueError, match='no built-in time grid'):
         build_tf_series(pd.DataFrame(columns=['GeneID', 'Psite']), pd.DataFrame(columns=['GeneID']))
+
+
+def test_absorbed_script_commands(tmp_path):
+    """The former scripts/ are tfopt subcommands: readout (with its options), figures, network, similarity
+    (--raw-time and the summary) and diagram."""
+    assert _tfopt('example', tmp_path / 'ex', '--n-starts', '2').returncode == 0
+    cfg = tmp_path / 'ex/config.toml'
+    assert _tfopt('run', '--config', cfg, '--no-plots', '--no-report', '--no-bundle').returncode == 0
+    out = tmp_path / 'ex/results'
+    r = _tfopt('readout', out, '--early', '2', '--late', '2', '--bound-tol', '1e-4', '--renormalize-alpha')
+    assert r.returncode == 0, r.stderr[-2000:]
+    f = _tfopt('figures', out, '--formats', 'png', '--dpi', '80', '--top-n', '3')
+    assert f.returncode == 0, f.stderr[-2000:]
+    assert len(list((out / 'figures').glob('tfopt_*.png'))) >= 5
+    f2 = _tfopt('figures', out, '--readout-dir', out / 'readout', '--formats', 'svg', '--out', tmp_path / 'fig2')
+    assert f2.returncode == 0 and list((tmp_path / 'fig2').glob('*.svg'))
+    s = _tfopt('similarity', out, '--raw-time')
+    assert s.returncode == 0 and (out / 'curve_similarity_summary.csv').exists()
+    try:
+        import gravis  # noqa: F401
+        n = _tfopt('network', out)
+        assert n.returncode == 0 and (out / 'tfopt_network.html').read_text().startswith('<')
+    except ImportError:
+        n = _tfopt('network', out)
+        assert n.returncode == 1 and 'needs gravis' in n.stderr
+    import shutil
+    d = _tfopt('diagram', '--config', cfg, '--out', tmp_path / 'diag', '--format', 'svg')
+    import importlib.util
+    if shutil.which('dot') and importlib.util.find_spec('pydot'):
+        assert d.returncode == 0 and (tmp_path / 'diag/tfopt_diagram.svg').exists()
+    else:   # optional viz extras missing: a clear error, no traceback
+        assert d.returncode == 1 and ('Graphviz' in d.stderr or 'pydot' in d.stderr) and 'Traceback' not in d.stderr

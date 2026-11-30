@@ -68,15 +68,48 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('app', help='start the guided GUI (the same as tfopt-app)')
     p.add_argument('app_args', nargs=argparse.REMAINDER, help='options of tfopt-app')
 
+    def readout_options(p):
+        p.add_argument('results_dir', type=Path)
+        p.add_argument('--input1', type=Path, default=None, help='input1 (default: the path recorded by the run)')
+        p.add_argument('--input3', type=Path, default=None, help='input3 (default: the path recorded by the run)')
+        p.add_argument('--early', type=int, default=3, help='number of early time points (default 3)')
+        p.add_argument('--late', type=int, default=3, help='number of late time points (default 3)')
+        p.add_argument('--bound-tol', type=float, default=1e-6, help='tolerance of the at-bound flags (default 1e-6)')
+        p.add_argument('--renormalize-alpha', action='store_true',
+                       help='redistribute the remaining alpha mass after a TF removal (no refitting)')
+
     p = sub.add_parser('readout', help='regulatory readout of a results folder: every analysis table as CSV')
-    p.add_argument('results_dir', type=Path)
+    readout_options(p)
     p.add_argument('--out', type=Path, default=None, help='output folder (default <results_dir>/readout)')
-    p.add_argument('--input1', type=Path, default=None, help='input1 (default: the path recorded by the run)')
-    p.add_argument('--input3', type=Path, default=None, help='input3 (default: the path recorded by the run)')
+
+    p = sub.add_parser('figures', help='readout figures (TF load, dominance, knockouts, signed edges, fit)')
+    readout_options(p)
+    p.add_argument('--readout-dir', type=Path, default=None,
+                   help='read the tables of `tfopt readout` from this folder instead of recomputing them')
+    p.add_argument('--out', type=Path, default=None, help='output folder (default <results_dir>/figures)')
+    p.add_argument('--formats', nargs='+', default=['png', 'svg'], choices=['png', 'svg', 'pdf'])
+    p.add_argument('--dpi', type=int, default=300)
+    p.add_argument('--top-n', type=int, default=25)
+
+    p = sub.add_parser('network', help='interactive TF -> mRNA network as a self-contained HTML (needs gravis)')
+    readout_options(p)
+    p.add_argument('--out', type=Path, default=None, help='HTML to write (default <results_dir>/tfopt_network.html)')
+    p.add_argument('--mode', choices=['contribution', 'alpha', 'knockout'], default='contribution')
+    p.add_argument('--min-alpha', type=float, default=0.0)
+    p.add_argument('--edge-labels', action='store_true')
 
     p = sub.add_parser('similarity', help='Fréchet distance between observed and estimated series per target')
     p.add_argument('results_dir', type=Path)
-    p.add_argument('--out', type=Path, default=None, help='CSV to write (default <results_dir>/curve_similarity.csv)')
+    p.add_argument('--out', type=Path, default=None, help='CSV to write (default <results_dir>/curve_similarity.csv;'
+                                                          ' the summary goes next to it, *_summary.csv)')
+    p.add_argument('--raw-time', action='store_true', help='use minutes instead of time normalized to [0, 1]')
+
+    p = sub.add_parser('diagram', help='model diagrams: TF contributions and constraints (needs Graphviz and pydot)')
+    _add_config(p)
+    p.add_argument('--out', type=Path, default=Path('.'), help='output folder (default: the working directory)')
+    p.add_argument('--psites', default='0,2', help='comma-separated illustrative site counts, one per TF')
+    p.add_argument('--format', default='png', choices=['png', 'svg', 'pdf'])
+    p.add_argument('--dpi', type=int, default=300)
     return parser
 
 
@@ -92,13 +125,52 @@ def _app(args) -> int:
     return app_main(args.app_args)
 
 
-def _readout(args) -> int:
+def _tables(args):
     from tfopt.analysis import network_readout
+    tables = network_readout(args.results_dir, input1=args.input1, input3=args.input3, bound_tol=args.bound_tol,
+                             n_early=args.early, n_late=args.late, renormalize=args.renormalize_alpha)
+    for warning in tables['warnings']['warning']:
+        print(f'warning: {warning}')
+    return tables
+
+
+def _readout(args) -> int:
     out = args.out or args.results_dir / 'readout'
     out.mkdir(parents=True, exist_ok=True)
-    for name, table in network_readout(args.results_dir, input1=args.input1, input3=args.input3).items():
+    for name, table in _tables(args).items():
         table.to_csv(out / f'{name}.csv', index=False)
     print(f'readout tables in {out}')
+    return 0
+
+
+def _figures(args) -> int:
+    import pandas as pd
+    from tfopt.fitanalysis.figures import make_figures
+    if args.readout_dir is not None:
+        names = ['regulatory_load', 'target_dominant_regulators', 'knockout_effects', 'edge_contributions',
+                 'fit_quality']
+        tables = {n: pd.read_csv(args.readout_dir / f'{n}.csv') for n in names}
+    else:
+        tables = _tables(args)
+    out = args.out or args.results_dir / 'figures'
+    files = make_figures(tables, out, args.formats, args.dpi, args.top_n)
+    print(f'{len(files)} figures in {out}')
+    return 0
+
+
+def _network(args) -> int:
+    from tfopt.fitanalysis.networks import build_network, render_gravis
+    tables = _tables(args)
+    graph = build_network(tables['edge_contributions'], tables['knockout_effects'], mode=args.mode,
+                          min_alpha=args.min_alpha)
+    try:
+        page = render_gravis(graph, edge_labels=args.edge_labels)
+    except ImportError:
+        print('error: the interactive network needs gravis (pixi run -e viz tfopt network ...)', file=sys.stderr)
+        return 1
+    out = args.out or args.results_dir / 'tfopt_network.html'
+    out.write_text(page, encoding='utf-8')
+    print(f'network in {out}')
     return 0
 
 
@@ -106,8 +178,28 @@ def _similarity(args) -> int:
     from tfopt.analysis import curve_similarity, load_run
     run = load_run(args.results_dir)
     out = args.out or args.results_dir / 'curve_similarity.csv'
-    curve_similarity(run.observed, run.estimated, run.time_points).to_csv(out, index=False)
+    rows = curve_similarity(run.observed, run.estimated, run.time_points, normalize_time=not args.raw_time)
+    rows.to_csv(out, index=False)
+    rows.attrs['summary'].to_csv(out.with_name(out.stem + '_summary.csv'), index=False)
     print(f'curve similarity in {out}')
+    return 0
+
+
+def _diagram(args) -> int:
+    from tfopt import api
+    from tfopt.analysis.diagrams import make_tfopt_constraints_graph_dot, make_tfopt_diagram_dot
+    config = api.load_config(args.config)
+    counts = [int(n) for n in args.psites.split(',')]
+    options = dict(tf_psites=counts, n_tfs=len(counts), lower_bound=config.lower_bound,
+                   upper_bound=config.upper_bound, dpi=args.dpi)
+    for function, name in [(make_tfopt_diagram_dot, 'tfopt_diagram'),
+                           (make_tfopt_constraints_graph_dot, 'tfopt_constraints')]:
+        try:
+            function(str(args.out / f'{name}.{args.format}'), fmt=args.format, **options)
+        except RuntimeError as exc:  # Graphviz or pydot missing (optional viz extras)
+            print(f'error: {exc}', file=sys.stderr)
+            return 1
+    print(f'diagrams in {args.out}')
     return 0
 
 
@@ -156,8 +248,9 @@ def _validate(args) -> int:
 def main(argv=None) -> int:
     """Entry point of the ``tfopt`` command; returns the exit status."""
     args = build_parser().parse_args(argv)
-    return {'run': _run, 'validate': _validate, 'bundle': _bundle, 'readout': _readout,
-            'similarity': _similarity, 'example': _example, 'app': _app}[args.command](args)
+    return {'run': _run, 'validate': _validate, 'bundle': _bundle, 'readout': _readout, 'figures': _figures,
+            'network': _network, 'similarity': _similarity, 'diagram': _diagram, 'example': _example,
+            'app': _app}[args.command](args)
 
 
 if __name__ == '__main__':
