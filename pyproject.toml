@@ -1,0 +1,57 @@
+# Package metadata for the PyPI distribution `tfopt` (built by the release workflow, .github/workflows/publish.yml).
+# Development environments and their dependencies are managed by Pixi in pixi.toml.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tfopt"
+version = "0.1.0"
+description = "Optimization-based estimation of transcription-factor contributions to mRNA time-series expression, with TF activity built from TF protein and phosphosite series."
+readme = "README.md"
+authors = [{ name = "Philomina Lillie Normann" }, { name = "Abhinav Mishra" }]
+requires-python = ">=3.12"
+dependencies = [
+    # Lower bounds: the versions the release was validated with (pixi.lock). For exact reproduction of published
+    # results use pixi.lock; pip install gives compatible versions.
+    "numpy>=2.5.4,<3",
+    "pandas>=2.3.3,<3",
+    "scipy>=1.18.1,<2",
+    "scikit-learn>=1.9.1,<2",
+    "jax>=0.4.38,<0.13",
+    "jaxlib>=0.4.38,<0.13",
+    "jaxopt>=0.8.4,<1",
+    "matplotlib>=3.9.1,<4",
+    "seaborn>=0.13.2,<1",
+    "plotly>=7.1.0,<8",
+    "openpyxl>=3.1.5,<4",
+    "xlsxwriter>=3.2.9,<4",
+    "networkx>=3.7,<4",
+]
+keywords = ["transcription factor", "gene regulation", "time series", "constrained optimization", "systems biology"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+
+[project.urls]
+Homepage = "https://github.com/bibymaths/TFOpt"
+Documentation = "https://bibymaths.github.io/TFOpt/"
+Changelog = "https://github.com/bibymaths/TFOpt/blob/main/docs/CHANGELOG.md"
+"Release notes" = "https://github.com/bibymaths/TFOpt/tree/main/release-notes"
+Issues = "https://github.com/bibymaths/TFOpt/issues"
+
+[project.scripts]
+tfopt = "tfopt.cli:main"
+tfopt-local = "tfopt.local.__main__:main"
+
+[tool.setuptools]
+py-modules = ["config_loader"]
+
+[tool.setuptools.packages.find]
+include = ["tfopt", "tfopt.*"]

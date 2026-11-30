@@ -22,7 +22,7 @@ def load_and_filter_data(*, input1=None, input3=None, input4=None, source=None, 
         - tf_time_cols (list): Time columns for TF data.
         - reg_map (dict): Regulation map, mapping gene IDs to their regulators.
     """
-    from processing.tfseries import log_tf_sources
+    from tfopt.processing.tfseries import log_tf_sources
     gene_ids, expr_matrix, expr_time_cols = load_expression_data(*([] if input3 is None else [input3]))
     series = load_tf_protein_data(*([] if input1 is None else [input1]), expression_file=input3, source=source,
                                   ms_time_points=ms_time_points, rna_time_points=rna_time_points,

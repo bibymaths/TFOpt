@@ -162,7 +162,7 @@ def workbook_signals(input1, beta, observed, rna_times, input3=None, ms_time_poi
     input1 series are taken at the RNA times by actual time (processing.tfseries.align_to_rna). Missing vectors stay
     unavailable; without input1 nothing is reconstructed.
     """
-    from processing.tfseries import DEFAULT_MS_TIME_POINTS, align_to_rna
+    from tfopt.processing.tfseries import DEFAULT_MS_TIME_POINTS, align_to_rna
     if input1 is None:
         return {}, {}
     raw = read_table(input1)

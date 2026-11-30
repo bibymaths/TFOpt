@@ -4,4 +4,22 @@ Originally developed by Philomina Lillie Normann; extended and refined by Abhina
 """
 import jax
 jax.config.update("jax_enable_x64", True)
-__version__ = "0.1.0"
+
+
+def _version():
+    """The version: pyproject.toml in a clone, else the installed package metadata (as kinopt.__version__)."""
+    from pathlib import Path
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    if pyproject.exists():
+        import tomllib
+        project = tomllib.loads(pyproject.read_text()).get("project", {})
+        if project.get("name") == "tfopt":
+            return project["version"]
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("tfopt")
+    except PackageNotFoundError:  # pragma: no cover
+        return "0+unknown"
+
+
+__version__ = _version()

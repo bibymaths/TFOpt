@@ -45,7 +45,7 @@ def load_expression_data(filename=None):
         - time_cols: List of time columns (excluding "GeneID").
     """
     df = pd.read_csv(_constants.INPUT3 if filename is None else filename)
-    from processing.cleanup import validate_timeseries
+    from tfopt.processing.cleanup import validate_timeseries
     validate_timeseries(df, ["GeneID"])
     # Normalize for high unscaled variability
     # Exists often
@@ -77,8 +77,8 @@ def load_tf_protein_data(filename=None, *, expression_file=None, source=None, ms
         - tf_psite_labels: Dictionary mapping TF identifiers to their phosphorylation site labels (list of strings).
         - time_cols: List of the RNA time columns the series are aligned to.
     """
-    from processing.cleanup import validate_timeseries
-    from processing.tfseries import build_tf_series
+    from tfopt.processing.cleanup import validate_timeseries
+    from tfopt.processing.tfseries import build_tf_series
     TIME_POINTS, MS_TIME_POINTS = _constants.TIME_POINTS, _constants.MS_TIME_POINTS
     TF_PROTEIN_SOURCE, MS_ALIGNMENT = _constants.TF_PROTEIN_SOURCE, _constants.MS_ALIGNMENT
     expr = pd.read_csv(_constants.INPUT3 if expression_file is None else expression_file)
@@ -110,7 +110,7 @@ def load_regulation(filename=None):
     Returns:
         - reg_map: Dictionary mapping gene identifiers to lists of TF identifiers.
     """
-    from processing.map import regulation_map
+    from tfopt.processing.map import regulation_map
     return regulation_map(pd.read_csv(_constants.INPUT4 if filename is None else filename))
 
 
