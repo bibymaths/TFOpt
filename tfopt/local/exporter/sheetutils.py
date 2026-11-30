@@ -14,6 +14,7 @@ def save_results_to_excel(
         reg_map,
         filename=OUT_FILE,
         tf_sources=None,
+        prediction_transform="clip",
 ):
     """
     Save the optimization results to an Excel file.
@@ -67,7 +68,8 @@ def save_results_to_excel(
 
     # --- Optimization Results ---
     from tfopt.fitanalysis.metrics import fit_metrics
-    metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions)}
+    metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions),
+               "Prediction transform": prediction_transform}  # I2: transform used in the objective and Estimated
     df_metrics = pd.DataFrame(metrics.items(), columns=["Metric", "Value"])
     Path(filename).parent.mkdir(parents=True, exist_ok=True)
 

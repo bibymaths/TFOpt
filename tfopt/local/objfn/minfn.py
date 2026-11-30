@@ -4,13 +4,32 @@ Originally implemented by Minna Normann.
 This version has been modified and optimized
 for consistency & speed in submodules by Abhinav Mishra.
 
-The standalone implementation uses JAX float64 and shared clipped predictions.
+The standalone implementation uses JAX float64 and one prediction transform shared by the objective and the
+Estimated sheet (default "clip", the behaviour so far).
 """
 import jax
 import jax.numpy as jnp
 
+#: Transforms applied to the summed prediction, in the objective and in Estimated alike (issue #10, I2; same names
+#: and behaviour as KinOpt 0.11). "clip" (default; the behaviour so far): max(0, x), whose gradient is 0 where x < 0,
+#: so a target predicted below zero at every time point does not move. "none": x unchanged (predictions may be
+#: negative). "softplus": log(1 + exp(x)), smooth and positive, with a non-zero gradient everywhere.
+PREDICTION_TRANSFORMS = ("clip", "none", "softplus")
+
+
+def apply_prediction_transform(pred, transform="clip"):
+    """Apply the prediction transform to the summed prediction (see ``PREDICTION_TRANSFORMS``)."""
+    if transform == "clip":
+        return jnp.clip(pred, 0., None)
+    if transform == "none":
+        return pred
+    if transform == "softplus":
+        return jnp.logaddexp(0., pred)  # log(1 + exp(x)) without overflow
+    raise ValueError(f"Unknown prediction_transform {transform!r}; choose from {', '.join(PREDICTION_TRANSFORMS)}")
+
+
 def compute_predictions(x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
-                        beta_start_indices, num_psites):
+                        beta_start_indices, num_psites, prediction_transform="clip"):
     x = jnp.asarray(x, dtype=jnp.float64)
     protein = jnp.asarray(tf_protein_matrix, dtype=jnp.float64)[:, :T_use]
     sites = jnp.asarray(psite_tensor, dtype=jnp.float64)[:, :, :T_use]
@@ -25,11 +44,12 @@ def compute_predictions(x, regulators, tf_protein_matrix, psite_tensor, n_reg, T
     selected = effect[jnp.maximum(regs, 0)]
     alpha = x[:n_genes*n_reg].reshape(n_genes, n_reg)
     prediction = jnp.sum(jnp.where((regs >= 0)[..., None], alpha[..., None] * selected, 0.), axis=1)
-    return jnp.clip(prediction, 0., None)
+    return apply_prediction_transform(prediction, prediction_transform)
 
 def objective_(x, expression_matrix, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
-               beta_start_indices, num_psites, loss_type, lam1=1e-6, lam2=1e-6):
-    pred = compute_predictions(x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices, num_psites)
+               beta_start_indices, num_psites, loss_type, lam1=1e-6, lam2=1e-6, prediction_transform="clip"):
+    pred = compute_predictions(x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices,
+                               num_psites, prediction_transform)
     residual = jnp.asarray(expression_matrix, dtype=jnp.float64)[:, :T_use] - pred
     squared = residual ** 2
     terms = jax.lax.switch(jnp.asarray(loss_type, dtype=jnp.int32),
@@ -42,6 +62,6 @@ def objective_(x, expression_matrix, regulators, tf_protein_matrix, psite_tensor
     return jnp.mean(terms) + regularization
 
 def objective_wrapper(x, expression_matrix, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
-                      beta_start_indices, num_psites, loss_type):
+                      beta_start_indices, num_psites, loss_type, prediction_transform="clip"):
     return objective_(x, expression_matrix, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
-                      beta_start_indices, num_psites, loss_type)
+                      beta_start_indices, num_psites, loss_type, prediction_transform=prediction_transform)

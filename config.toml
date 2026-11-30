@@ -18,6 +18,9 @@ ms_alignment = "by_time"
 tf_protein_source = "protein_then_mrna"
 # Seed of the starting values (alpha, beta) drawn before the multistart; [tfopt.modes.local].seed seeds the multistart
 start_seed = 0
+# Transform of the summed prediction, in the objective and in Estimated (issue #10):
+# clip (default; max(0, x), the behaviour so far) | none | softplus (log(1 + exp(x)), smooth and positive)
+prediction_transform = "clip"
 # Copy the results workbook into [paths].ode_data_dir; never overwrites an existing file
 copy_to_ode_data_dir = false
 lower_bound = -4.0

@@ -7,7 +7,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 import jaxopt
-from tfopt.local.objfn.minfn import objective_wrapper
+from tfopt.local.objfn.minfn import objective_wrapper, PREDICTION_TRANSFORMS
 from tfopt.local.optcon.feasibility import ParameterGeometry
 
 
@@ -69,10 +69,14 @@ class MultiStartConfig:
     feasibility_tol: float = 1e-8
     allow_nonsmooth: bool = False
     acceptance_tol: float = ACCEPTANCE_TOL
+    prediction_transform: str = 'clip'
 
 
 class _Engine:
-    def __init__(self,bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth):
+    def __init__(self,bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth,prediction_transform='clip'):
+        if prediction_transform not in PREDICTION_TRANSFORMS:
+            raise ValueError(f'Unknown prediction_transform {prediction_transform!r}; choose from {PREDICTION_TRANSFORMS}')
+        self.prediction_transform=prediction_transform
         expression,regs,protein,sites,n_reg,T,n_genes,starts,counts,loss=args
         if loss not in range(7):
             raise ValueError('loss_type must be 0..6')
@@ -89,7 +93,7 @@ class _Engine:
             bounds[:,0]=np.maximum(bounds[:,0],0)
         self.geometry=ParameterGeometry(bounds,regs,starts,counts,n_genes,n_reg,lin_cons)
         self.tol,self.feasibility_tol=tol,feasibility_tol
-        self.fun=lambda x: objective_wrapper(x,*args)
+        self.fun=lambda x: objective_wrapper(x,*args,prediction_transform=prediction_transform)
         def original_stationarity(x):
             gradient = jax.grad(self.fun)(x)
             residual = x - self.geometry.project(x - gradient)
@@ -158,14 +162,15 @@ class _Engine:
             message=message, nit=nit,constr_violation=violation,final_error=final_error,feasible=feasible,
             solver_error=error, projected_gradient_inf=projected_error, finite_gradient=finite_gradient,
             refinement_method=refinement_method, refinement_nit=refinement_nit,
-            runtime_s=perf_counter()-begin,method=self.method,penalized_fun=fun,constraint_penalty=0.)
+            runtime_s=perf_counter()-begin,method=self.method,penalized_fun=fun,constraint_penalty=0.,
+            prediction_transform=self.prediction_transform)
 
 
 def run_optimizer(x0,bounds,lin_cons,expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,
                   n_genes,beta_start_indices,num_psites,loss_type,*,method='lbfgsb',maxiter=1000,tol=1e-7,
-                  feasibility_tol=1e-8,allow_nonsmooth=False,_engine=None):
+                  feasibility_tol=1e-8,allow_nonsmooth=False,prediction_transform='clip',_engine=None):
     args=(expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,n_genes,beta_start_indices,num_psites,loss_type)
-    engine=_engine or _Engine(bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth)
+    engine=_engine or _Engine(bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth,prediction_transform)
     return engine.run(x0)
 
 
@@ -174,7 +179,8 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
                             cfg=None,polish=True):
     cfg=cfg or MultiStartConfig()
     args=(expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,n_genes,beta_start_indices,num_psites,loss_type)
-    engine=_Engine(bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth)
+    engine=_Engine(bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth,
+                   cfg.prediction_transform)
     starts=generate_multistart_x0(x0,bounds,cfg.n_starts,cfg.seed,cfg.jitter_frac,cfg.p_random,geometry=engine.geometry)
     # Reuse one solver/JIT closure and avoid CPU-process JAX oversubscription.
     def solve(value):

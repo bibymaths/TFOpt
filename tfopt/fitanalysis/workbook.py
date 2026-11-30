@@ -101,6 +101,7 @@ class Workbook:
     estimated: pd.DataFrame
     metrics: pd.DataFrame
     times: np.ndarray
+    prediction_transform: str = 'clip'
 
 
 def load_workbook(source, time_points=None):
@@ -146,7 +147,11 @@ def load_workbook(source, time_points=None):
         raise ValueError('Alpha Values reference targets absent from the time-series sheets')
     metrics = sheets['Optimization Results'].copy()
     require_columns(metrics, ['Metric', 'Value'], 'Optimization Results')
-    return Workbook(alpha, beta, obs, est, metrics, times)
+    row = metrics.loc[metrics['Metric'] == 'Prediction transform', 'Value']
+    transform = str(row.iloc[0]).strip() if len(row) else 'clip'   # workbooks before I2 used clip
+    if transform not in ('clip', 'none', 'softplus'):
+        raise ValueError(f'Optimization Results: unknown Prediction transform {transform!r}')
+    return Workbook(alpha, beta, obs, est, metrics, times, transform)
 
 
 def workbook_signals(input1, beta, observed, rna_times, input3=None, ms_time_points=None, alignment='by_time'):

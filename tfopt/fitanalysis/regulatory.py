@@ -25,8 +25,19 @@ def windows(n_time, n_early=3, n_late=3):
             'late': np.arange(late_start, n_time)}
 
 
-def remove_regulator(contributions, alpha, index, renormalize=False):
-    """Fixed-parameter removal, not refitting; final clipping follows TFOpt."""
+def _transform(values, transform):
+    """The workbook's prediction transform (I2), in NumPy: clip | none | softplus."""
+    if transform == 'clip':
+        return np.maximum(values, 0.)
+    if transform == 'none':
+        return values
+    if transform == 'softplus':
+        return np.logaddexp(0., values)
+    raise ValueError(f'Unknown prediction transform {transform!r}')
+
+
+def remove_regulator(contributions, alpha, index, renormalize=False, transform='clip'):
+    """Fixed-parameter removal, not refitting; the final transform follows TFOpt (default clip)."""
     contributions = np.asarray(contributions, dtype=float)
     alpha = np.asarray(alpha, dtype=float)
     if contributions.ndim != 2 or len(alpha) != len(contributions) or not 0 <= index < len(alpha):
@@ -35,7 +46,7 @@ def remove_regulator(contributions, alpha, index, renormalize=False):
     if renormalize:
         mass = np.delete(alpha, index).sum()
         remaining = remaining / mass if mass > 0 else np.zeros(contributions.shape[1])
-    return np.maximum(remaining, 0.)
+    return _transform(remaining, transform)
 
 
 def _frame(rows, columns):
@@ -155,7 +166,8 @@ def analyze(workbook, input1=None, input3=None, *, lower_bound=-4., upper_bound=
         complete = bool(tfs) and all(tf in effects or a == 0 for tf, a in zip(tfs, alpha))
         contributions = np.stack([a*effects[tf] if tf in effects else np.zeros(n_time) if a == 0
                                   else np.full(n_time, np.nan) for tf, a in zip(tfs, alpha)]) if tfs else np.empty((0, n_time))
-        predicted = np.maximum(contributions.sum(axis=0), 0.) if complete else np.full(n_time, np.nan)
+        predicted = _transform(contributions.sum(axis=0), workbook.prediction_transform) if complete \
+            else np.full(n_time, np.nan)
         targets[gene] = {'tfs': tfs, 'alpha': alpha, 'contributions': contributions, 'prediction': predicted,
                          'observed': observed, 'estimated': estimated, 'complete': complete}
         row = {'mRNA': gene, 'complete': complete, 'n_regulators': len(tfs),
@@ -185,7 +197,8 @@ def analyze(workbook, input1=None, input3=None, *, lower_bound=-4., upper_bound=
                 entry[f'absolute_auc_{label}'] = auc(np.abs(contribution[indices]), times[indices]) if known and len(indices) else np.nan
                 entry[f'signed_auc_{label}'] = auc(contribution[indices], times[indices]) if known and len(indices) else np.nan
             edge_rows.append(entry)
-            knockout = remove_regulator(contributions, alpha, index, renormalize) if complete else np.full(n_time, np.nan)
+            knockout = remove_regulator(contributions, alpha, index, renormalize, workbook.prediction_transform) \
+                if complete else np.full(n_time, np.nan)
             ko_rows.append({'mRNA': gene, 'TF': tf, 'complete': complete, 'renormalize_alpha': renormalize,
                 'analysis': 'fixed-parameter removal; no refitting',
                 'baseline_auc': auc(predicted, times), 'knockout_auc': auc(knockout, times),

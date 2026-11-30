@@ -25,7 +25,8 @@ def main():
     Main function to run the mRNA-TF optimization problem using gradient based optimizer.
     """
     # STEP 0: Parse command line arguments (--help exits before any folder is created).
-    lb, ub, loss_type = parse_args()
+    cli = parse_args(return_all=True)
+    lb, ub, loss_type, transform = cli["lower_bound"], cli["upper_bound"], cli["loss_type"], cli["prediction_transform"]
     from tfopt.local.config.constants import ensure_output_dirs
     ensure_output_dirs()  # folders are created when a run starts, not on import
     logger.info("[Local Optimization] mRNA-TF Optimization Problem Started")
@@ -62,7 +63,8 @@ def main():
 
     # STEP 4: Run the optimization.
     settings = load("local", "tfopt")
-    cfg = MultiStartConfig(**{key: settings[key] for key in MultiStartConfig.__dataclass_fields__ if key in settings})
+    cfg = MultiStartConfig(**{**{key: settings[key] for key in MultiStartConfig.__dataclass_fields__ if key in settings},
+                              "prediction_transform": transform})
 
     result, all_results = run_optimizer_multistart(
         x0, bounds, lin_cons,
@@ -101,13 +103,13 @@ def main():
 
     # Compute predictions and plot results.
     predictions = np.asarray(compute_predictions(final_x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
-                                      beta_start_indices, num_psites))
+                                      beta_start_indices, num_psites, transform))
     plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, expr_time_cols, regulators,
                                tf_protein_matrix, tf_ids, num_targets=n_genes)
 
     # Save results to Excel.
     save_results_to_excel(gene_ids, tf_ids, final_alpha, final_beta, psite_labels_arr, expression_matrix,
-                          predictions, result.fun, reg_map, tf_sources=tf_sources)
+                          predictions, result.fun, reg_map, tf_sources=tf_sources, prediction_transform=transform)
 
     # Generate plots.
     plotter = Plotter(OUT_FILE, OUT_DIR)
@@ -128,10 +130,10 @@ def main():
     from tfopt.local.objfn.minfn import objective_
     data_loss = float(objective_(final_x, expression_matrix, regulators, tf_protein_matrix, psite_tensor,
                                 n_reg, T_use, n_genes, beta_start_indices, num_psites,
-                                loss_type if loss_type < 5 else 0))
+                                loss_type if loss_type < 5 else 0, prediction_transform=transform))
     diagnostics = {"data_fitting_loss": data_loss, "regularization_loss": result.fun-data_loss,
                    "constraint_penalty": 0., "total_penalized_objective": result.penalized_fun,
-                   "start_seed": START_SEED, "success": result.success, "accepted": getattr(result, "accepted", None),
+                   "start_seed": START_SEED, "prediction_transform": transform, "success": result.success, "accepted": getattr(result, "accepted", None),
                    "message": result.message,
                    "constraint_violation": result.constr_violation, "method": result.method, **metrics}
     from tfopt.local.optcon.feasibility import ParameterGeometry
@@ -139,7 +141,8 @@ def main():
     diagnostic_bounds = [(max(lo, 0.), hi) for lo, hi in bounds] if result.method == "non-negative" else bounds
     geometry = ParameterGeometry(diagnostic_bounds, regulators, beta_start_indices, num_psites, n_genes, n_reg, lin_cons)
     diagnostics.update(optimality_diagnostics(final_x, lambda x: objective_(x, expression_matrix, regulators,
-        tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type), geometry))
+        tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type,
+        prediction_transform=transform), geometry))
     diagnostics.update(final_error=result.final_error, runtime_s=result.runtime_s, nit=result.nit)
     (OUT_DIR / "diagnostics.json").write_text(json.dumps(diagnostics, indent=2))
     # Copy the workbook to ODE_DATA_DIR only when explicitly asked for, never over an existing file.
