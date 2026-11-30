@@ -15,6 +15,7 @@ def save_results_to_excel(
         filename=OUT_FILE,
         tf_sources=None,
         prediction_transform="clip",
+        kkt_report=None,
 ):
     """
     Save the optimization results to an Excel file.
@@ -80,6 +81,9 @@ def save_results_to_excel(
         df_observed.to_excel(writer, sheet_name="Observed", index=False)
         df_estimated.to_excel(writer, sheet_name="Estimated", index=False)
         df_metrics.to_excel(writer, sheet_name="Optimization Results", index=False)
+        if kkt_report is not None:  # I5 (#13): KKT conditions with verdicts, and the multipliers
+            kkt_report.conditions.to_excel(writer, sheet_name="KKT Diagnostics", index=False)
+            kkt_report.multipliers.to_excel(writer, sheet_name="KKT Multipliers", index=False)
 
 
 def export_to_ode_data_dir(out_file, ode_data_dir, enabled=False):
@@ -129,6 +133,8 @@ def export_multistart_results(results):
             "final_error": getattr(r, "final_error", np.nan),
             "feasible": getattr(r, "feasible", False),
             "accepted": getattr(r, "accepted", False),
+            **{k: getattr(r, k, np.nan) for k in ("kkt_passed", "kkt_stationarity", "kkt_primal_feasibility",
+                                                   "kkt_dual_feasibility", "kkt_complementary_slackness")},
             "seed": getattr(r, "seed", None),
         })
     return pd.DataFrame(rows)

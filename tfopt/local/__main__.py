@@ -101,6 +101,24 @@ def main():
     final_x, final_alpha, final_beta = postprocess_results(result, n_alpha, n_genes, n_reg, beta_start_indices,
                                                            num_psites, reg_map, gene_ids, tf_ids, psite_labels_arr)
 
+    # KKT diagnostics of the selected fit (I5, #13): multipliers and four residuals with verdicts.
+    from tfopt.local.objfn.minfn import objective_ as _objective
+    from tfopt.local.optcon.feasibility import ParameterGeometry as _Geometry
+    from tfopt.optimality.kkt_diagnostics import kkt_report, summary_columns
+    kkt_bounds = [(max(lo, 0.), hi) for lo, hi in bounds] if result.method == "non-negative" else bounds
+    kkt_geometry = _Geometry(kkt_bounds, regulators, beta_start_indices, num_psites, n_genes, n_reg, lin_cons)
+    param_labels = [f"alpha {gene} {tf_ids[regulators[i, j]] if regulators[i, j] >= 0 else 'padding'}"
+                    for i, gene in enumerate(gene_ids) for j in range(n_reg)]
+    param_labels += [f"beta {tf} {label}" for k, tf in enumerate(tf_ids)
+                     for label in ["TF", *psite_labels_arr[k][:num_psites[k]]]]
+    eq_labels = [f"sum alpha {gene}" for gene in gene_ids] + [f"sum beta {tf}" for tf in tf_ids]
+    kkt = kkt_report(final_x, lambda x: _objective(x, expression_matrix, regulators, tf_protein_matrix, psite_tensor,
+                                                   n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type,
+                                                   prediction_transform=transform),
+                     kkt_geometry, eq_labels=eq_labels, param_labels=param_labels)
+    logger.info(f"KKT diagnostics: passed={kkt.passed}; " +
+                ", ".join(f"{r.condition} {r.residual:.2e}" for r in kkt.conditions.itertuples()))
+
     # Compute predictions and plot results.
     predictions = np.asarray(compute_predictions(final_x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
                                       beta_start_indices, num_psites, transform))
@@ -109,7 +127,8 @@ def main():
 
     # Save results to Excel.
     save_results_to_excel(gene_ids, tf_ids, final_alpha, final_beta, psite_labels_arr, expression_matrix,
-                          predictions, result.fun, reg_map, tf_sources=tf_sources, prediction_transform=transform)
+                          predictions, result.fun, reg_map, tf_sources=tf_sources, prediction_transform=transform,
+                          kkt_report=kkt)
 
     # Generate plots.
     plotter = Plotter(OUT_FILE, OUT_DIR)
@@ -143,7 +162,8 @@ def main():
     diagnostics.update(optimality_diagnostics(final_x, lambda x: objective_(x, expression_matrix, regulators,
         tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type,
         prediction_transform=transform), geometry))
-    diagnostics.update(final_error=result.final_error, runtime_s=result.runtime_s, nit=result.nit)
+    diagnostics.update(final_error=result.final_error, runtime_s=result.runtime_s, nit=result.nit,
+                       **summary_columns(kkt))
     (OUT_DIR / "diagnostics.json").write_text(json.dumps(diagnostics, indent=2))
     # Copy the workbook to ODE_DATA_DIR only when explicitly asked for, never over an existing file.
     export_to_ode_data_dir(OUT_FILE, ODE_DATA_DIR, enabled=COPY_TO_ODE_DATA_DIR)

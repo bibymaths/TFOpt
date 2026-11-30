@@ -188,10 +188,19 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
             return run_optimizer_func(value,bounds,lin_cons,*args,_engine=engine)
         return run_optimizer_func(value,bounds,lin_cons,*args)
     key=lambda res: _result_sort_key(res, cfg.acceptance_tol)
+    from tfopt.optimality.kkt_diagnostics import kkt_report, summary_columns
+
+    def kkt(result):
+        # I5 (#13): KKT residuals and verdict of every start, from the engine's objective and geometry.
+        if np.all(np.isfinite(np.asarray(result.x, dtype=float))):
+            for name, value in summary_columns(kkt_report(result.x, engine.fun, engine.geometry)).items():
+                setattr(result, name, value)
+
     results=[]
     for i,value in enumerate(starts):
         result=solve(value);result.start_id=i;result.start_x0=value;result.seed=cfg.seed+i
         result.accepted=_is_accepted(result, cfg.acceptance_tol)
+        kkt(result)
         results.append(result)
     results.sort(key=key)
     best=results[0]
@@ -199,5 +208,6 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
         candidate=solve(best.x)
         candidate.start_id=best.start_id;candidate.seed=best.seed;candidate.start_x0=best.x
         candidate.accepted=_is_accepted(candidate, cfg.acceptance_tol)
+        kkt(candidate)
         best=min((best,candidate),key=key)
     return best,results
