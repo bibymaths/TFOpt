@@ -14,7 +14,7 @@ PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
 #: Agreed upper bounds: the next major version (jax/jaxlib < 0.13 as KinOpt).
 UPPER = {"numpy": "3", "pandas": "3", "scipy": "2", "scikit-learn": "2", "jax": "0.13", "jaxlib": "0.13",
          "jaxopt": "1", "matplotlib": "4", "seaborn": "1", "plotly": "8", "openpyxl": "4", "xlsxwriter": "4",
-         "networkx": "4", "pyarrow": "20"}
+         "networkx": "4", "pyarrow": "20", "jinja2": "4"}
 
 
 def _requirements():
@@ -56,6 +56,18 @@ def test_imported_third_party_packages_are_declared():
     assert third <= declared | optional, third - declared - optional
 
 
+def test_optional_dependencies_of_pandas_that_tfopt_uses_are_declared():
+    """pandas imports some packages only when a feature needs them; a pip install has only the declared ones (found
+    by the clean-install smoke test: the LaTeX tables of every run, DataFrame.to_latex, need Jinja2; openpyxl and
+    xlsxwriter read and write the workbook; pyarrow writes Parquet)."""
+    uses = {"jinja2": ("tfopt/local/exporter/latexit.py", ".to_latex("),
+            "openpyxl": ("tfopt/api.py", "read_excel"), "xlsxwriter": ("tfopt/local/exporter/sheetutils.py", "xlsxwriter"),
+            "pyarrow": ("tfopt/bundle/build.py", "parquet")}
+    for name, (path, marker) in uses.items():
+        assert marker in (ROOT / path).read_text(), (path, marker)
+        assert name in _requirements(), f"{name} is needed by {path} but not a dependency"
+
+
 def test_distribution_layout_and_version():
     import tfopt
     assert PYPROJECT["project"]["name"] == "tfopt" and tfopt.__version__ == PYPROJECT["project"]["version"]
@@ -86,7 +98,7 @@ def test_third_party_and_terms():
     removed files stay removed."""
     third = (ROOT / "THIRD_PARTY.md").read_text().lower()
     names = {"numpy", "pandas", "scipy", "scikit-learn", "jax", "jaxlib", "jaxopt", "matplotlib", "seaborn",
-             "plotly", "openpyxl", "xlsxwriter", "networkx", "pyarrow"}
+             "plotly", "openpyxl", "xlsxwriter", "networkx", "pyarrow", "jinja2"}
     assert names == set(_requirements())
     for name in names:
         assert name in third, name

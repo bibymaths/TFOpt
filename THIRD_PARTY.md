@@ -64,6 +64,7 @@ These are installed as dependencies; TFOpt does not distribute them. Versions ar
 | XlsxWriter | 3.2.9 | BSD-2-Clause | writing workbooks |
 | NetworkX | 3.7 | BSD-3-Clause | regulatory networks |
 | PyArrow | 19.0.1 | Apache-2.0 | Parquet tables of the run bundle |
+| Jinja2 | 3.1.6 | BSD-3-Clause | LaTeX tables (pandas `to_latex`) |
 
 ## Optional extras (Pixi `viz` environment)
 
