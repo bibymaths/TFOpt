@@ -3,11 +3,12 @@ import shutil
 from config_loader import load
 import json
 import numpy as np
-from tfopt.local.config.constants import parse_args, OUT_DIR, OUT_FILE, ODE_DATA_DIR
-from tfopt.local.config.logconf import setup_logger
+from tfopt.local.config.constants import parse_args, OUT_DIR, OUT_FILE, ODE_DATA_DIR, START_SEED, \
+    COPY_TO_ODE_DATA_DIR
+from tfopt.local.config.logconf import LazyLogger
 from tfopt.local.utils.iodata import organize_output_files, create_report
 from tfopt.local.exporter.plotout import plot_estimated_vs_observed, plot_multistart_summary_runtime_overlay
-from tfopt.local.exporter.sheetutils import save_results_to_excel, export_multistart_results, \
+from tfopt.local.exporter.sheetutils import save_results_to_excel, export_multistart_results, export_to_ode_data_dir, \
     save_multistart_solutions_npz
 from tfopt.local.objfn.minfn import compute_predictions
 from tfopt.local.opt.optrun import run_optimizer, run_optimizer_multistart, MultiStartConfig, _get_constraint_violation
@@ -16,21 +17,23 @@ from tfopt.local.utils.params import get_optimization_parameters, postprocess_re
 from tfopt.fitanalysis.helper import Plotter
 from tfopt.local.exporter import latexit
 
-logger = setup_logger()
+logger = LazyLogger()
 
 
 def main():
     """
     Main function to run the mRNA-TF optimization problem using gradient based optimizer.
     """
+    # STEP 0: Parse command line arguments (--help exits before any folder is created).
+    cli = parse_args(return_all=True)
+    lb, ub, loss_type, transform = cli["lower_bound"], cli["upper_bound"], cli["loss_type"], cli["prediction_transform"]
+    from tfopt.local.config.constants import ensure_output_dirs
+    ensure_output_dirs()  # folders are created when a run starts, not on import
     logger.info("[Local Optimization] mRNA-TF Optimization Problem Started")
 
-    # STEP 0: Parse command line arguments.
-    lb, ub, loss_type = parse_args()
-
     # STEP 1: Load and filter the data.
-    gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map = \
-        load_and_filter_data()
+    gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map, \
+        tf_sources = load_and_filter_data(with_sources=True)
 
     # logger.info(f"Names of mRNAs: {gene_ids}")
     # logger.info(f"Names of TFs: {tf_ids}")
@@ -56,11 +59,14 @@ def main():
     # STEP 3: Set up optimization parameters.
     x0, n_alpha, beta_start_indices, bounds, no_psite_tf, n_genes, n_TF, num_psites, lin_cons, T_use = \
         get_optimization_parameters(expression_matrix, tf_protein_matrix, n_reg, T_use,
-                                    psite_labels_arr, num_psites, lb, ub, regulators=regulators)
+                                    psite_labels_arr, num_psites, lb, ub, regulators=regulators, seed=START_SEED)
 
     # STEP 4: Run the optimization.
     settings = load("local", "tfopt")
-    cfg = MultiStartConfig(**{key: settings[key] for key in MultiStartConfig.__dataclass_fields__ if key in settings})
+    from tfopt.local.opt.optrun import multistart_config
+    cfg = multistart_config(settings, prediction_transform=transform)
+    logger.info(f"[Multistart] method={cfg.method} n_starts={cfg.n_starts} jitter={cfg.jitter_frac} seed={cfg.seed} "
+                f"start_seed={START_SEED} n_jobs={cfg.n_jobs} threads_per_worker={cfg.threads_per_worker}")
 
     result, all_results = run_optimizer_multistart(
         x0, bounds, lin_cons,
@@ -97,15 +103,34 @@ def main():
     final_x, final_alpha, final_beta = postprocess_results(result, n_alpha, n_genes, n_reg, beta_start_indices,
                                                            num_psites, reg_map, gene_ids, tf_ids, psite_labels_arr)
 
+    # KKT diagnostics of the selected fit (I5, #13): multipliers and four residuals with verdicts.
+    from tfopt.local.objfn.minfn import objective_ as _objective
+    from tfopt.local.optcon.feasibility import ParameterGeometry as _Geometry
+    from tfopt.optimality.kkt_diagnostics import kkt_report, summary_columns
+    kkt_bounds = [(max(lo, 0.), hi) for lo, hi in bounds] if result.method == "non-negative" else bounds
+    kkt_geometry = _Geometry(kkt_bounds, regulators, beta_start_indices, num_psites, n_genes, n_reg, lin_cons)
+    param_labels = [f"alpha {gene} {tf_ids[regulators[i, j]] if regulators[i, j] >= 0 else 'padding'}"
+                    for i, gene in enumerate(gene_ids) for j in range(n_reg)]
+    param_labels += [f"beta {tf} {label}" for k, tf in enumerate(tf_ids)
+                     for label in ["TF", *psite_labels_arr[k][:num_psites[k]]]]
+    eq_labels = [f"sum alpha {gene}" for gene in gene_ids] + [f"sum beta {tf}" for tf in tf_ids]
+    kkt = kkt_report(final_x, lambda x: _objective(x, expression_matrix, regulators, tf_protein_matrix, psite_tensor,
+                                                   n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type,
+                                                   prediction_transform=transform),
+                     kkt_geometry, eq_labels=eq_labels, param_labels=param_labels)
+    logger.info(f"KKT diagnostics: passed={kkt.passed}; " +
+                ", ".join(f"{r.condition} {r.residual:.2e}" for r in kkt.conditions.itertuples()))
+
     # Compute predictions and plot results.
     predictions = np.asarray(compute_predictions(final_x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
-                                      beta_start_indices, num_psites))
+                                      beta_start_indices, num_psites, transform))
     plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, expr_time_cols, regulators,
                                tf_protein_matrix, tf_ids, num_targets=n_genes)
 
     # Save results to Excel.
     save_results_to_excel(gene_ids, tf_ids, final_alpha, final_beta, psite_labels_arr, expression_matrix,
-                          predictions, result.fun, reg_map)
+                          predictions, result.fun, reg_map, tf_sources=tf_sources, prediction_transform=transform,
+                          kkt_report=kkt)
 
     # Generate plots.
     plotter = Plotter(OUT_FILE, OUT_DIR)
@@ -126,21 +151,26 @@ def main():
     from tfopt.local.objfn.minfn import objective_
     data_loss = float(objective_(final_x, expression_matrix, regulators, tf_protein_matrix, psite_tensor,
                                 n_reg, T_use, n_genes, beta_start_indices, num_psites,
-                                loss_type if loss_type < 5 else 0))
+                                loss_type if loss_type < 5 else 0, prediction_transform=transform))
     diagnostics = {"data_fitting_loss": data_loss, "regularization_loss": result.fun-data_loss,
                    "constraint_penalty": 0., "total_penalized_objective": result.penalized_fun,
-                   "success": result.success, "message": result.message,
+                   "start_seed": START_SEED, "prediction_transform": transform, "n_starts": cfg.n_starts,
+                   "jitter_frac": cfg.jitter_frac, "seed": cfg.seed, "n_jobs": cfg.n_jobs,
+                   "threads_per_worker": cfg.threads_per_worker, "success": result.success, "accepted": getattr(result, "accepted", None),
+                   "message": result.message,
                    "constraint_violation": result.constr_violation, "method": result.method, **metrics}
     from tfopt.local.optcon.feasibility import ParameterGeometry
     from tfopt.optimality.KKT import diagnostics as optimality_diagnostics
     diagnostic_bounds = [(max(lo, 0.), hi) for lo, hi in bounds] if result.method == "non-negative" else bounds
     geometry = ParameterGeometry(diagnostic_bounds, regulators, beta_start_indices, num_psites, n_genes, n_reg, lin_cons)
     diagnostics.update(optimality_diagnostics(final_x, lambda x: objective_(x, expression_matrix, regulators,
-        tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type), geometry))
-    diagnostics.update(final_error=result.final_error, runtime_s=result.runtime_s, nit=result.nit)
+        tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes, beta_start_indices, num_psites, loss_type,
+        prediction_transform=transform), geometry))
+    diagnostics.update(final_error=result.final_error, runtime_s=result.runtime_s, nit=result.nit,
+                       **summary_columns(kkt))
     (OUT_DIR / "diagnostics.json").write_text(json.dumps(diagnostics, indent=2))
-    # Copy output file to the ODE_DATA_DIR.
-    shutil.copy(OUT_FILE, ODE_DATA_DIR / OUT_FILE.name)
+    # Copy the workbook to ODE_DATA_DIR only when explicitly asked for, never over an existing file.
+    export_to_ode_data_dir(OUT_FILE, ODE_DATA_DIR, enabled=COPY_TO_ODE_DATA_DIR)
 
 
     # Organize output files and create a report.

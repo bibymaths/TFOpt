@@ -1,4 +1,9 @@
-"""JAXopt local solvers with explicit feasibility and convergence reporting."""
+"""Local solvers with explicit feasibility and convergence reporting.
+
+scipy-slsqp (default; SciPy SLSQP driver, exact constraints, analytic JAX gradients; tfopt.local.opt.slsqp) and the
+JAXopt methods (lbfgsb, projected-gradient, non-negative, unconstrained), which are approximate for the shipped problem:
+it is ill-conditioned (condition number about 6.5e5 on the feasible directions) and they do not converge at tol 1e-7.
+"""
 from dataclasses import dataclass
 from types import SimpleNamespace
 from time import perf_counter
@@ -7,7 +12,7 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 import jaxopt
-from tfopt.local.objfn.minfn import objective_wrapper
+from tfopt.local.objfn.minfn import objective_wrapper, PREDICTION_TRANSFORMS
 from tfopt.local.optcon.feasibility import ParameterGeometry
 
 
@@ -15,12 +20,30 @@ def _get_constraint_violation(res):
     return float(getattr(res, 'constr_violation', np.inf))
 
 
-def _result_sort_key(res):
+ACCEPTANCE_TOL = 1e-10
+
+#: Method names (as KinOpt): scipy-slsqp keeps the constraints exactly with SciPy SLSQP and analytic JAX gradients;
+#: the JAXopt methods enforce them exactly by projection or parameterisation but are approximate (not converged at
+#: tol 1e-7) for the ill-conditioned shipped problem.
+METHODS = ('scipy-slsqp', 'lbfgsb', 'projected-gradient', 'non-negative', 'unconstrained')
+
+
+def _is_accepted(res, acceptance_tol=ACCEPTANCE_TOL):
+    """Accepted start: success = True, measured constraint residual <= acceptance_tol, and the KKT verdict passes
+    when it was computed (DECISIONS_T6, fourth and seventh blocks)."""
+    violation = _get_constraint_violation(res)
+    return (bool(getattr(res, 'success', False)) and np.isfinite(violation) and violation <= acceptance_tol
+            and bool(getattr(res, 'kkt_passed', True)))
+
+
+def _result_sort_key(res, acceptance_tol=ACCEPTANCE_TOL):
+    """Accepted starts first, ranked by objective; then the rest (feasible first, success, quality)."""
+    accepted = _is_accepted(res, acceptance_tol)
     feasible = bool(getattr(res, 'feasible', _get_constraint_violation(res) <= 1e-8))
     violation = _get_constraint_violation(res)
     objective = float(res.fun) if np.isfinite(res.fun) else np.inf
     quality = (objective, violation) if feasible else (violation, objective)
-    return (not feasible, not bool(getattr(res,'success',False)), *quality,
+    return (not accepted, not feasible, not bool(getattr(res,'success',False)), *quality,
             float(getattr(res,'runtime_s',np.inf)))
 
 
@@ -57,17 +80,37 @@ class MultiStartConfig:
     tol: float = 1e-7
     feasibility_tol: float = 1e-8
     allow_nonsmooth: bool = False
+    acceptance_tol: float = ACCEPTANCE_TOL
+    prediction_transform: str = 'clip'
+    threads_per_worker: int = 1
+
+
+def multistart_config(settings, **overrides):
+    """MultiStartConfig from configuration settings. ``jitter_scale`` (KinOpt's name) is accepted for ``jitter_frac``;
+    giving both is ambiguous and rejected."""
+    settings = dict(settings)
+    if 'jitter_scale' in settings:
+        if 'jitter_frac' in settings and settings['jitter_frac'] != settings['jitter_scale']:
+            raise ValueError('Set either jitter_scale or jitter_frac, not both')
+        settings['jitter_frac'] = settings.pop('jitter_scale')
+    values = {k: settings[k] for k in MultiStartConfig.__dataclass_fields__ if k in settings}
+    return MultiStartConfig(**{**values, **overrides})
 
 
 class _Engine:
-    def __init__(self,bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth):
+    def __init__(self,bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth,prediction_transform='clip'):
+        if prediction_transform not in PREDICTION_TRANSFORMS:
+            raise ValueError(f'Unknown prediction_transform {prediction_transform!r}; choose from {PREDICTION_TRANSFORMS}')
+        self.prediction_transform=prediction_transform
         expression,regs,protein,sites,n_reg,T,n_genes,starts,counts,loss=args
         if loss not in range(7):
             raise ValueError('loss_type must be 0..6')
         aliases={'l-bfgs-b':'lbfgsb','projectedgradient':'projected-gradient','lbfgs':'unconstrained'}
         self.method=aliases.get(method.lower(),method.lower())
-        if self.method not in ('lbfgsb','projected-gradient','non-negative','unconstrained'):
-            raise ValueError(f'Unsupported method {method!r}; use lbfgsb, projected-gradient, non-negative or unconstrained. SLSQP/trust-constr have no silent substitution.')
+        if self.method not in METHODS:
+            raise ValueError(f'Unsupported method {method!r}; use scipy-slsqp (exact constraints), lbfgsb, '
+                             'projected-gradient, non-negative or unconstrained. SLSQP/trust-constr have no silent '
+                             'substitution: the SciPy SLSQP driver is named scipy-slsqp.')
         if loss in (1,5) and self.method in ('lbfgsb','unconstrained'):
             if not allow_nonsmooth:
                 raise ValueError('MAE/L1 is nonsmooth: use projected-gradient or explicitly set allow_nonsmooth=true for quasi-Newton limitations')
@@ -76,8 +119,8 @@ class _Engine:
         if self.method=='non-negative':
             bounds[:,0]=np.maximum(bounds[:,0],0)
         self.geometry=ParameterGeometry(bounds,regs,starts,counts,n_genes,n_reg,lin_cons)
-        self.tol,self.feasibility_tol=tol,feasibility_tol
-        self.fun=lambda x: objective_wrapper(x,*args)
+        self.tol,self.feasibility_tol,self.maxiter=tol,feasibility_tol,maxiter
+        self.fun=lambda x: objective_wrapper(x,*args,prediction_transform=prediction_transform)
         def original_stationarity(x):
             gradient = jax.grad(self.fun)(x)
             residual = x - self.geometry.project(x - gradient)
@@ -93,12 +136,22 @@ class _Engine:
             )
         elif self.method in ('projected-gradient','non-negative'):
             self.solver=jaxopt.ProjectedGradient(fun=self.fun,projection=self.geometry.project,maxiter=maxiter,tol=tol,acceleration=False)
+        elif self.method=='scipy-slsqp':
+            self.solver=None  # SciPy SLSQP driver (tfopt.local.opt.slsqp); exact constraints, analytic gradients
         else:
             self.solver=jaxopt.LBFGS(fun=self.fun,maxiter=maxiter,tol=tol)
 
     def run(self,x0):
         begin=perf_counter();geom=self.geometry
-        if self.method=='lbfgsb' and geom.dimension==0:
+        scipy_message=None
+        if self.method=='scipy-slsqp':
+            from tfopt.local.opt.slsqp import run_scipy_slsqp
+            # The start is used as given (multistart starts are already projected; SLSQP handles feasibility itself).
+            # Re-projecting a projected point moves coordinates by 1 ulp, which changes SLSQP's end point.
+            out=run_scipy_slsqp(self.fun,geom,np.asarray(x0,dtype=float),tol=self.tol,maxiter=self.maxiter)
+            x=jnp.asarray(out['x']);nit=out['nit'];failed=False;scipy_message=out['message']
+            error=0. if out['success'] else np.inf   # SLSQP's own termination test (ftol = tol)
+        elif self.method=='lbfgsb' and geom.dimension==0:
             x=geom.decode(jnp.empty(0));error=0.;nit=0;failed=False
         else:
             if self.method=='lbfgsb':
@@ -132,9 +185,12 @@ class _Engine:
         converged=np.isfinite(error) and error<=self.tol and not failed
         if self.method == 'lbfgsb':
             converged = converged and finite_gradient and projected_error <= self.tol
-        final_error = float(np.maximum(error, projected_error)) if self.method == 'lbfgsb' else error
+        final_error = (float(np.maximum(error, projected_error)) if self.method == 'lbfgsb'
+                       else projected_error if self.method == 'scipy-slsqp' else error)
         success=bool(np.isfinite(fun) and converged and feasible)
         message = 'Converged and feasible'
+        if scipy_message is not None:
+            message += f' (SLSQP: {scipy_message})'
         if refinement_method is not None:
             message += ' after projected-gradient refinement'
         if not success:
@@ -142,18 +198,21 @@ class _Engine:
                        f'projected_gradient_inf={projected_error}, failed_linesearch={failed}')
             if refinement_method is not None:
                 message += '; projected-gradient refinement did not establish convergence'
+            if scipy_message is not None:
+                message += f'; SLSQP: {scipy_message}'
         return SimpleNamespace(x=x,fun=fun,success=success,status=0 if success else 1,
             message=message, nit=nit,constr_violation=violation,final_error=final_error,feasible=feasible,
             solver_error=error, projected_gradient_inf=projected_error, finite_gradient=finite_gradient,
             refinement_method=refinement_method, refinement_nit=refinement_nit,
-            runtime_s=perf_counter()-begin,method=self.method,penalized_fun=fun,constraint_penalty=0.)
+            runtime_s=perf_counter()-begin,method=self.method,penalized_fun=fun,constraint_penalty=0.,
+            prediction_transform=self.prediction_transform)
 
 
 def run_optimizer(x0,bounds,lin_cons,expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,
                   n_genes,beta_start_indices,num_psites,loss_type,*,method='lbfgsb',maxiter=1000,tol=1e-7,
-                  feasibility_tol=1e-8,allow_nonsmooth=False,_engine=None):
+                  feasibility_tol=1e-8,allow_nonsmooth=False,prediction_transform='clip',_engine=None):
     args=(expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,n_genes,beta_start_indices,num_psites,loss_type)
-    engine=_engine or _Engine(bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth)
+    engine=_engine or _Engine(bounds,lin_cons,args,method,maxiter,tol,feasibility_tol,allow_nonsmooth,prediction_transform)
     return engine.run(x0)
 
 
@@ -162,21 +221,46 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
                             cfg=None,polish=True):
     cfg=cfg or MultiStartConfig()
     args=(expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,n_genes,beta_start_indices,num_psites,loss_type)
-    engine=_Engine(bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth)
+    engine=_Engine(bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth,
+                   cfg.prediction_transform)
     starts=generate_multistart_x0(x0,bounds,cfg.n_starts,cfg.seed,cfg.jitter_frac,cfg.p_random,geometry=engine.geometry)
     # Reuse one solver/JIT closure and avoid CPU-process JAX oversubscription.
     def solve(value):
         if run_optimizer_func is run_optimizer:
             return run_optimizer_func(value,bounds,lin_cons,*args,_engine=engine)
         return run_optimizer_func(value,bounds,lin_cons,*args)
+
+    parallel = cfg.n_jobs != 1 and run_optimizer_func is run_optimizer
+    payload = (bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth,
+               cfg.prediction_transform)
+
+    def solve_all(values):
+        # Parallel worker processes (spawned, thread-limited) or sequential in this process; input order is kept.
+        if parallel:
+            from tfopt.local.opt.workers import solve_parallel
+            return solve_parallel(payload, values, cfg.n_jobs, cfg.threads_per_worker)
+        return [solve(v) for v in values]
+    key=lambda res: _result_sort_key(res, cfg.acceptance_tol)
+    from tfopt.optimality.kkt_diagnostics import kkt_report, summary_columns
+
+    def kkt(result):
+        # I5 (#13): KKT residuals and verdict of every start, from the engine's objective and geometry.
+        if np.all(np.isfinite(np.asarray(result.x, dtype=float))):
+            for name, value in summary_columns(kkt_report(result.x, engine.fun, engine.geometry)).items():
+                setattr(result, name, value)
+
     results=[]
-    for i,value in enumerate(starts):
-        result=solve(value);result.start_id=i;result.start_x0=value;result.seed=cfg.seed+i
+    for i,(value,result) in enumerate(zip(starts,solve_all(starts))):
+        result.start_id=i;result.start_x0=value;result.seed=cfg.seed+i
+        kkt(result)
+        result.accepted=_is_accepted(result, cfg.acceptance_tol)
         results.append(result)
-    results.sort(key=_result_sort_key)
+    results.sort(key=key)
     best=results[0]
     if polish:
-        candidate=solve(best.x)
+        candidate=solve_all([best.x])[0]
         candidate.start_id=best.start_id;candidate.seed=best.seed;candidate.start_x0=best.x
-        best=min((best,candidate),key=_result_sort_key)
+        kkt(candidate)
+        candidate.accepted=_is_accepted(candidate, cfg.acceptance_tol)
+        best=min((best,candidate),key=key)
     return best,results

@@ -56,62 +56,48 @@ def load_expression_data(filename=INPUT3):
     return gene_ids, expression_matrix, time_cols
 
 
-def load_tf_protein_data(filename=INPUT1):
+def load_tf_protein_data(filename=INPUT1, *, expression_file=None, source=None, ms_time_points=None,
+                         rna_time_points=None, alignment=None, return_series=False):
     """
-    Loads TF protein data along with PSite information.
+    Loads the TF base series X_i and the TF's own phosphosite series (KNOWN_ISSUES T6, T6c).
+
+    X_i is the TF's input1 protein row (empty Psite) or, without one, its input3 mRNA ("protein_then_mrna");
+    see processing/tfseries.py for the other ``source`` settings. All input1 series are taken at the RNA times by
+    actual time (``alignment`` "by_time"). Defaults come from the configuration.
 
     Args:
-        filename (str): Path to the CSV file containing TF protein data.
+        filename (str): Path to the CSV file containing TF protein and phosphosite data (input1).
+        expression_file (str): input3 path for the mRNA fallback (default: configured input3).
+        source, ms_time_points, rna_time_points, alignment: override the configured settings.
+        return_series (bool): return the processing.tfseries.TFSeries (with sources) instead of the tuple.
     Returns:
         - tf_ids: List of TF identifiers (strings).
-        - tf_protein: Dictionary mapping TF identifiers to their protein data (numpy array).
+        - tf_protein: Dictionary mapping TF identifiers to their base series X_i (numpy array).
         - tf_psite_data: Dictionary mapping TF identifiers to their phosphorylation site data (list of numpy arrays).
         - tf_psite_labels: Dictionary mapping TF identifiers to their phosphorylation site labels (list of strings).
-        - time_cols: List of time columns (excluding "GeneID" and "Psite").
+        - time_cols: List of the RNA time columns the series are aligned to.
     """
-    expr_gene_ids, expression_matrix, expr_time_cols = load_expression_data()
-    df = pd.read_csv(filename)
     from processing.cleanup import validate_timeseries
+    from processing.tfseries import build_tf_series
+    from tfopt.local.config.constants import TIME_POINTS, MS_TIME_POINTS, TF_PROTEIN_SOURCE, MS_ALIGNMENT
+    expr = pd.read_csv(INPUT3 if expression_file is None else expression_file)
+    validate_timeseries(expr, ["GeneID"])
+    df = pd.read_csv(filename)
     validate_timeseries(df, ["GeneID", "Psite"])
     # Normalize for high unscaled variability
     # Exists often
     # df = min_max_normalize(df)
-    tf_protein = {}
-    tf_psite_data = {}
-    tf_psite_labels = {}
-    # Original time columns from TF data (should be 14 columns)
-    orig_time_cols = [col for col in df.columns if col not in ["GeneID", "Psite"]]
-    # Use only time points from index 5 onward (i.e. last 9 time points) if available.
-    # To match the expression data, we need to ensure the same number of time points.
-    if len(orig_time_cols) >= 14:
-        time_cols = orig_time_cols[5:]
-    else:
-        time_cols = orig_time_cols
-    for _, row in df.iterrows():
-        tf = str(row["GeneID"]).strip()
-        psite = str(row["Psite"]).strip()
-        if not psite.startswith(("S_", "Y_", "T_")):
-            continue  # Skip psite values that don't start with S_, Y_, or T_
-        vals = row[orig_time_cols].to_numpy(dtype=float)
-        vals = vals[5:] if len(orig_time_cols) >= 14 else vals
-        if tf not in tf_protein:
-            tf_protein[tf] = vals
-            tf_psite_data[tf] = []
-            tf_psite_labels[tf] = []
-        else:
-            tf_psite_data[tf].append(vals)
-            tf_psite_labels[tf].append(psite)
-
-    # Add expression data to tf_protein (only if not already present)
-    for gene_id, expr_vals in zip(expr_gene_ids, expression_matrix):
-        if gene_id not in tf_protein:
-            tf_protein[gene_id] = expr_vals
-            tf_psite_data[gene_id] = []
-            tf_psite_labels[gene_id] = []
-
-    tf_ids = list(tf_protein.keys())
-
-    return tf_ids, tf_protein, tf_psite_data, tf_psite_labels, time_cols
+    series = build_tf_series(
+        df, expr,
+        source=TF_PROTEIN_SOURCE if source is None else source,
+        ms_time_points=MS_TIME_POINTS if ms_time_points is None else ms_time_points,
+        rna_time_points=TIME_POINTS if rna_time_points is None else rna_time_points,
+        alignment=MS_ALIGNMENT if alignment is None else alignment,
+    )
+    if return_series:
+        return series
+    time_cols = [col for col in expr.columns if col != "GeneID"]
+    return series.tf_ids, series.protein, series.sites, series.labels, time_cols
 
 
 def load_regulation(filename=INPUT4):

@@ -12,7 +12,10 @@ def save_results_to_excel(
         expression_matrix, predictions,
         objective_value,
         reg_map,
-        filename=OUT_FILE
+        filename=OUT_FILE,
+        tf_sources=None,
+        prediction_transform="clip",
+        kkt_report=None,
 ):
     """
     Save the optimization results to an Excel file.
@@ -28,6 +31,8 @@ def save_results_to_excel(
         objective_value (float): Objective value from optimization.
         reg_map (dict): Mapping of genes to regulators.
         filename (str): Path to the output Excel file.
+        tf_sources (dict, optional): TF -> series behind its TF-level beta ("protein" | "mrna" | "first_site").
+            When given, the Beta sheet gets a "Source" column: that value on the TF-level row, "site" on site rows.
     """
     # --- Alpha Values ---
     alpha_rows = []
@@ -43,10 +48,11 @@ def save_results_to_excel(
     beta_rows = []
     for i, tf in enumerate(tf_ids):
         beta_vec = final_beta[i]
-        beta_rows.append([tf, "", beta_vec[0]])  # Protein beta
+        tf_level = [] if tf_sources is None else [tf_sources[tf]]
+        beta_rows.append([tf, "", beta_vec[0], *tf_level])  # TF-level beta (base series X_i)
         for j in range(1, len(beta_vec)):
-            beta_rows.append([tf, psite_labels_arr[i][j - 1], beta_vec[j]])
-    df_beta = pd.DataFrame(beta_rows, columns=["TF", "PSite", "Value"])
+            beta_rows.append([tf, psite_labels_arr[i][j - 1], beta_vec[j], *([] if tf_sources is None else ["site"])])
+    df_beta = pd.DataFrame(beta_rows, columns=["TF", "PSite", "Value", *([] if tf_sources is None else ["Source"])])
 
     # --- Residuals ---
     residuals = expression_matrix - predictions
@@ -63,7 +69,8 @@ def save_results_to_excel(
 
     # --- Optimization Results ---
     from tfopt.fitanalysis.metrics import fit_metrics
-    metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions)}
+    metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions),
+               "Prediction transform": prediction_transform}  # I2: transform used in the objective and Estimated
     df_metrics = pd.DataFrame(metrics.items(), columns=["Metric", "Value"])
     Path(filename).parent.mkdir(parents=True, exist_ok=True)
 
@@ -74,6 +81,32 @@ def save_results_to_excel(
         df_observed.to_excel(writer, sheet_name="Observed", index=False)
         df_estimated.to_excel(writer, sheet_name="Estimated", index=False)
         df_metrics.to_excel(writer, sheet_name="Optimization Results", index=False)
+        if kkt_report is not None:  # I5 (#13): KKT conditions with verdicts, and the multipliers
+            kkt_report.conditions.to_excel(writer, sheet_name="KKT Diagnostics", index=False)
+            kkt_report.multipliers.to_excel(writer, sheet_name="KKT Multipliers", index=False)
+
+
+def export_to_ode_data_dir(out_file, ode_data_dir, enabled=False):
+    """Copy the results workbook into ode_data_dir only when explicitly enabled, never over an existing file.
+
+    ode_data_dir may hold the input data of a downstream model (e.g. PhosKinTime's data/tfopt_results.xlsx), so the
+    copy is opt-in (``copy_to_ode_data_dir``) and an existing file there is left untouched. Returns the new path, or
+    None when nothing was copied.
+    """
+    import logging
+    import shutil
+    log = logging.getLogger("tfopt.export")
+    if not enabled:
+        log.info("Results workbook not copied to %s (copy_to_ode_data_dir = false)", ode_data_dir)
+        return None
+    target = Path(ode_data_dir) / Path(out_file).name
+    if target.exists():
+        log.warning("Not copying the results workbook: %s exists and is never overwritten", target)
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(out_file, target)
+    log.info("Results workbook copied to %s", target)
+    return target
 
 
 def export_multistart_results(results):
@@ -99,6 +132,9 @@ def export_multistart_results(results):
             "runtime_s": getattr(r, "runtime_s", np.nan),
             "final_error": getattr(r, "final_error", np.nan),
             "feasible": getattr(r, "feasible", False),
+            "accepted": getattr(r, "accepted", False),
+            **{k: getattr(r, k, np.nan) for k in ("kkt_passed", "kkt_stationarity", "kkt_primal_feasibility",
+                                                   "kkt_dual_feasibility", "kkt_complementary_slackness")},
             "seed": getattr(r, "seed", None),
         })
     return pd.DataFrame(rows)

@@ -29,7 +29,7 @@ For production, supply a TOML configuration: `python -m tfopt.local --conf /path
 
 ## Inputs and outputs
 
-- `input1`: TF signals, columns `GeneID`, `Psite`, then numeric time series. Legacy behavior treats the first S_/T_/Y_ row for each TF as its protein proxy, and subsequent rows as phosphosite signals. Fourteen or more time columns drop the first five. Missing TF signals may fall back to matching mRNA rows. See the input tutorial before preparing biological data.
+- `input1`: TF signals, columns `GeneID`, `Psite`, then numeric time series. The empty-Psite row is the TF's protein series and S_/T_/Y_ rows are its phosphosites. A TF without a protein row falls back to its input3 mRNA (logged); a TF with neither is excluded. Columns are matched to the RNA times by actual time (`ms_time_points`). See docs/Documentation/tfopt/tf_series.md. See the input tutorial before preparing biological data.
 - `input3`: mRNA, `GeneID` and numeric time columns.
 - `input4`: `Source` TF and `Target` gene edges.
 
@@ -37,9 +37,9 @@ Outputs include `tfopt_results.xlsx` (Alpha Values, Beta Values, Observed, Estim
 
 ## Solvers and compatibility
 
-Default JAXopt LBFGSB uses a feasible box parameterization. `projected-gradient` projects each bounded affine-sum group and supports signed beta values. `non-negative` explicitly restricts beta to nonnegative values. `unconstrained` uses LBFGS and reports any resulting infeasibility. SLSQP/trust-constr are explicitly unsupported; no silent substitutions. There are no active evolutionary backends.
+Default `scipy-slsqp` (as KinOpt) runs SciPy SLSQP with the exact equality constraints (Σα = 1 per target over real edges, Σβ = 1 per TF) and bounds, with the objective gradient from JAX and the exact Jacobian of the linear constraints; finite differences are not used. The JAXopt methods remain available and are approximate for the production problem: at a projected-gradient iterate on the shipped inputs the Hessian restricted to the feasible directions has eigenvalues from 1.8e-6 to 1.16 (condition number about 6.5e5, one slightly negative eigenvalue), and projected-gradient, accelerated projected-gradient and L-BFGS-B did not converge at tol 1e-7, while scipy-slsqp converged with KKT verified (diagnostics_t6/T6_SOLVER_REPORT.md). JAXopt `lbfgsb` uses a feasible box parameterization. `projected-gradient` projects each bounded affine-sum group and supports signed beta values. `non-negative` explicitly restricts beta to nonnegative values. `unconstrained` uses LBFGS and reports any resulting infeasibility. Bare `SLSQP`/`trust-constr` names are rejected (the SciPy driver is named `scipy-slsqp`); no silent substitutions. There are no active evolutionary backends.
 
-MAE and elastic-net L1 are nonsmooth and remain exact. Use ProjectedGradient, or explicitly opt into quasi-Newton limitations with `allow_nonsmooth=true`. The production default retains loss 5 with ProjectedGradient; the toy config uses smooth MSE with LBFGSB. Nonnegative clipping can itself be nonsmooth at zero. Success requires a finite objective, solver convergence and independently measured feasibility.
+MAE and elastic-net L1 are nonsmooth and remain exact. Use ProjectedGradient, or explicitly opt into quasi-Newton limitations with `allow_nonsmooth=true`. The production default is loss 5 with scipy-slsqp; the toy config uses smooth MSE with LBFGSB. Nonnegative clipping can itself be nonsmooth at zero. Success requires a finite objective, solver convergence and independently measured feasibility.
 
 ## Documentation and provenance
 

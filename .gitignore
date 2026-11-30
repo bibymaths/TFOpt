@@ -14,3 +14,6 @@ results_*/
 notebooks/outputs/*
 !notebooks/outputs/.gitkeep
 .ipynb_checkpoints/
+.cache/
+.mypy_cache/
+.ruff_cache/

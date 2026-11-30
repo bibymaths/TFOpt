@@ -41,4 +41,5 @@ def read_analysis(args):
     workbook = load_workbook(path, cfg.get('time_points'))
     return analyze(workbook, input1, input3, lower_bound=cfg.get('lower_bound', -4.),
                    upper_bound=cfg.get('upper_bound', 4.), bound_tol=args.bound_tol,
-                   n_early=args.early, n_late=args.late, renormalize=args.renormalize_alpha)
+                   n_early=args.early, n_late=args.late, renormalize=args.renormalize_alpha,
+                   ms_time_points=cfg.get('ms_time_points'), ms_alignment=cfg.get('ms_alignment', 'by_time'))

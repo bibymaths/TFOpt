@@ -1,8 +1,8 @@
 import numpy as np
 from tfopt.local.optcon.construct import build_linear_constraints, constraint_alpha_func, constraint_beta_func
-from tfopt.local.config.logconf import setup_logger
+from tfopt.local.config.logconf import LazyLogger
 
-logger = setup_logger()
+logger = LazyLogger()
 
 
 def get_optimization_parameters(expression_matrix, tf_protein_matrix, n_reg, T_use,

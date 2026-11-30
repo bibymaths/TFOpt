@@ -25,10 +25,12 @@ from tfopt.fitanalysis.networks import build_network, render_gravis
 
 
 @st.cache_data(show_spinner=False)
-def load_data(workbook_bytes, input1_bytes, input3_bytes, times, lower, upper, tolerance, early, late, renormalize):
+def load_data(workbook_bytes, input1_bytes, input3_bytes, times, lower, upper, tolerance, early, late, renormalize,
+              ms_times=None, ms_alignment='by_time'):
     workbook = load_workbook(workbook_bytes, times)
     return analyze(workbook, input1_bytes, input3_bytes, lower_bound=lower, upper_bound=upper,
-                   bound_tol=tolerance, n_early=early, n_late=late, renormalize=renormalize)
+                   bound_tol=tolerance, n_early=early, n_late=late, renormalize=renormalize,
+                   ms_time_points=ms_times, ms_alignment=ms_alignment)
 
 
 def main():
@@ -80,7 +82,8 @@ def main():
             return
         times = tuple(float(t.strip()) for t in time_text.split(','))
         with st.spinner('Reading fitted TFOpt results and reconstructing available signals…'):
-            result = load_data(workbook_bytes,input1_bytes,input3_bytes,times,lower,upper,tolerance,int(early),int(late),renormalize)
+            result = load_data(workbook_bytes,input1_bytes,input3_bytes,times,lower,upper,tolerance,int(early),int(late),renormalize,
+                               tuple(cfg.get('ms_time_points', [])) or None, cfg.get('ms_alignment', 'by_time'))
     except (ValueError, OSError, KeyError) as exc:
         st.error(f'Cannot analyze these inputs: {exc}')
         return

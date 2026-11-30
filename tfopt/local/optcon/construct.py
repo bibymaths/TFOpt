@@ -29,10 +29,10 @@ def build_fixed_arrays(gene_ids, expression_matrix, tf_ids, tf_protein, tf_psite
 
     tf_protein_matrix = np.zeros((n_TF, T), dtype=np.float64)
     for tf, idx in tf_index.items():
-        if tf_protein.get(tf) is not None:
-            tf_protein_matrix[idx, :] = tf_protein[tf][:T]
-        else:
-            tf_protein_matrix[idx, :] = np.zeros(T)
+        if tf_protein.get(tf) is None:
+            # Never zero-fill: every TF in tf_ids must have its base series X_i (I4; T6 loader guarantees it).
+            raise ValueError(f'TF {tf} has no base series; it should have been excluded with its edges')
+        tf_protein_matrix[idx, :] = tf_protein[tf][:T]
 
     # For each TF, record the actual number of PSites.
     num_psites = np.zeros(n_TF, dtype=np.int32)

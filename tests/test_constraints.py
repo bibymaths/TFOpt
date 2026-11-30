@@ -45,3 +45,40 @@ def test_nonnegative_method(problem):
     p=problem
     res=run_optimizer(p['x0'],p['bounds'],p['cons'],*p['args'],method='non-negative',maxiter=500)
     assert np.min(res.x)>=-1e-12 and res.feasible
+
+
+def _many_groups(n_groups=60, size=4):
+    """Synthetic geometry with many alpha and beta groups (like the shipped problem's 165)."""
+    regs = np.zeros((n_groups, size), dtype=int)
+    counts = np.full(n_groups, size - 1)
+    starts = np.arange(n_groups) * size
+    bounds = [(0., 1.)] * (n_groups * size) + [(-4., 4.)] * (n_groups * size)
+    return ParameterGeometry(bounds, regs, starts, counts, n_groups, size)
+
+
+def test_compiled_projection_is_bit_identical_to_eager():
+    """I1: the projection is compiled once; results equal the eager code bit for bit."""
+    g = _many_groups()
+    rng = np.random.default_rng(5)
+    for scale in (0.1, 1., 10.):
+        x = jnp.asarray(rng.normal(scale=scale, size=len(g.lower)))
+        np.testing.assert_array_equal(np.asarray(g.project(x)), np.asarray(g._project_impl(x)))
+
+
+def test_projection_compiles_once_per_geometry():
+    """I1: 64 starting points used to recompile every group's loop on every call (745 s on the shipped problem)."""
+    import jax
+    g = _many_groups()
+    xs = [jnp.full(len(g.lower), float(k)) for k in range(5)]
+    g.project(xs[0])
+    with jax.log_compiles(True):
+        import logging
+        records = []
+        handler = logging.Handler(); handler.emit = records.append
+        log = logging.getLogger('jax'); log.addHandler(handler)
+        try:
+            for x in xs:
+                g.project(x)
+        finally:
+            log.removeHandler(handler)
+    assert not [r for r in records if 'Compiling' in r.getMessage()], len(records)

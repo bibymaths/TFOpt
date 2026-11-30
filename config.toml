@@ -10,12 +10,34 @@ input3 = "input3.csv"
 input4 = "input4.csv"
 out_file = "tfopt_results.xlsx"
 time_points = [4,8,15,30,60,120,240,480,960]
+# Times (min) of input1's MS columns; input1 series are taken at time_points by actual time (T6c)
+ms_time_points = [0.0,0.5,0.75,1.0,2.0,4.0,8.0,16.0,30.0,60.0,120.0,240.0,480.0,960.0]
+# "by_time" (default) | "legacy_position" (last 9 MS columns, the shipped behaviour; pairs 15 with 16 min)
+ms_alignment = "by_time"
+# TF base series X_i (T6): "protein_then_mrna" (default) | "mrna" | "legacy_first_site" (shipped behaviour, control only)
+tf_protein_source = "protein_then_mrna"
+# Seed of the starting values (alpha, beta) drawn before the multistart; [tfopt.modes.local].seed seeds the multistart
+start_seed = 0
+# Transform of the summed prediction, in the objective and in Estimated (issue #10):
+# clip (default; max(0, x), the behaviour so far) | none | softplus (log(1 + exp(x)), smooth and positive)
+prediction_transform = "clip"
+# Copy the results workbook into [paths].ode_data_dir; never overwrites an existing file
+copy_to_ode_data_dir = false
 lower_bound = -4.0
 upper_bound = 4.0
 loss_type = 5
 [tfopt.modes.local]
-method = "projected-gradient"
-n_starts = 4
+# scipy-slsqp (default, as KinOpt): SciPy SLSQP with exact equality constraints and bounds and analytic JAX gradients.
+# The JAXopt methods (projected-gradient | lbfgsb | non-negative | unconstrained) are approximate for this problem:
+# it is ill-conditioned (condition number about 6.5e5 on the feasible directions) and they do not converge at tol 1e-7.
+method = "scipy-slsqp"
+# Multistart (as KinOpt): 64 starts; jitter of the starting values as a fraction of each bound's span
+n_starts = 64
+jitter_scale = 0.10
 seed = 123
-maxiter = 1000
-tol = 1e-7
+# SLSQP: ftol and iteration cap (KinOpt SLSQP_MAXITER)
+maxiter = 20000
+tol = 1e-10
+# Parallel starts: worker processes (-1 = all cores) and threads per worker (XLA/OpenMP/BLAS)
+n_jobs = -1
+threads_per_worker = 1

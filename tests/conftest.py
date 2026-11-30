@@ -17,7 +17,12 @@ def problem():
     x0,na,starts,bounds,no,ng,nt,counts,cons,T=params
     args=(obs,regs,prot,ps,nreg,T,ng,starts,counts,0)
     geometry=ParameterGeometry(bounds,regs,starts,counts,ng,nreg,cons)
-    return dict(x0=x0,bounds=bounds,cons=cons,args=args,geometry=geometry,data=data,labels=plabels,params=params)
+    try:  # T6: the series source of every TF (absent before the T6 loader change)
+        with_sources=load_and_filter_data(with_sources=True)
+    except TypeError:
+        with_sources=None
+    return dict(x0=x0,bounds=bounds,cons=cons,args=args,geometry=geometry,data=data,labels=plabels,params=params,
+                data_with_sources=with_sources,sources=None if with_sources is None else with_sources[-1])
 
 
 @pytest.fixture
@@ -37,5 +42,9 @@ def workbook_file(tmp_path, problem):
     x=np.r_[alpha.ravel(),np.concatenate(beta)]
     prediction=np.asarray(compute_predictions(x,args[1],args[2],args[3],nr,args[5],ng,args[7],args[8]))
     path=tmp_path/'fitted.xlsx'
-    save_results_to_excel(genes,tfs,alpha,beta,problem['labels'],args[0],prediction,0.,problem['data'][-1],filename=path)
+    from tfopt.local.objfn.minfn import objective_
+    from tfopt.optimality.kkt_diagnostics import kkt_report
+    kkt=kkt_report(x,lambda z: objective_(z,*args),problem['geometry'])
+    save_results_to_excel(genes,tfs,alpha,beta,problem['labels'],args[0],prediction,0.,problem['data'][-1],filename=path,
+                          tf_sources=problem['sources'],kkt_report=kkt)
     return path,x

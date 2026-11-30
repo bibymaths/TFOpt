@@ -67,3 +67,19 @@ Executed validations:
 The optional viz feature adds Streamlit, gravis, pydot, Graphviz and a setuptools compatibility constraint. JAX, JAXlib, JAXopt, NumPy, SciPy and Pandas lockfile versions remain unchanged. The existing docs environment required a clean locked reinstall after the dependency update; the subsequent docs build passed.
 
 Remaining limits: optional gravis uses deprecated pkg_resources and therefore requires setuptools below 81. Upstream plotting/JAXopt deprecation warnings remain. Browser-free tests exercise application computation and rendering calls, not browser-side JavaScript interaction. Production biological datasets and macOS execution were not newly validated. No new optimization backend or refitting behavior was introduced; missing required raw signals remain explicitly unavailable.
+
+## KKT diagnostics (issue #13)
+
+`tfopt.optimality.kkt_diagnostics` (same names and report as KinOpt 0.11) checks a fit against the KKT conditions of
+`min f(x)` subject to Σα = 1 per target (real edges), Σβ = 1 per TF and the bounds. The multipliers λ (equalities) and
+μ_l, μ_u ≥ 0 (active bounds) are estimated by least squares on the stationarity equation `∇f + Aᵀλ − μ_l + μ_u = 0`.
+TFOpt's equality groups are disjoint, so this splits into one exact one-dimensional problem per group. The report gives
+four residuals, each with a tolerance and a pass/fail verdict:
+
+* stationarity, relative to max(1, ‖∇f‖∞), tolerance 1e-5;
+* primal feasibility, 1e-10;
+* dual feasibility, 1e-10;
+* complementary slackness, 1e-8.
+
+They are written for every start (`kkt_*` columns of `multistart_summary.csv`), for the selected fit
+(`diagnostics.json`), and in the workbook (sheets "KKT Diagnostics" and "KKT Multipliers").

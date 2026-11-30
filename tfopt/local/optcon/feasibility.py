@@ -1,5 +1,6 @@
 """Bounded affine alpha/beta geometry, permitting signed beta coefficients."""
 import numpy as np
+import jax
 import jax.numpy as jnp
 from jax import lax
 
@@ -80,7 +81,18 @@ class ParameterGeometry:
         return np.asarray(values,dtype=float)
 
     def project(self,x,hyperparams=None):
-        """Euclidean projection on disjoint bounded affine-sum groups."""
+        """Euclidean projection on disjoint bounded affine-sum groups.
+
+        Compiled once per geometry (I1): called eagerly, the per-group loops were traced and compiled again on
+        every call (745 s for 64 starting points on the shipped problem). Same operations as ``_project_impl``.
+        """
+        compiled=self.__dict__.get('_project_compiled')
+        if compiled is None:
+            compiled=self._project_compiled=jax.jit(self._project_impl)
+        return compiled(jnp.asarray(x))
+
+    def _project_impl(self,x):
+        """The projection itself: per group, bisection (80 steps) for the shift that meets the sum in the box."""
         result=jnp.asarray(self.fixed)
         for indices,target in self.free_groups:
             idx=jnp.asarray(indices)

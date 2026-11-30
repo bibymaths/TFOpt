@@ -76,8 +76,13 @@ def test_missing_signals_are_not_silently_zeroed(workbook_file):
 
 
 def test_legacy_prefix_drop_and_full_rna_fallback(workbook_file):
-    workbook=load_workbook(workbook_file[0])
+    # Workbooks without a Beta Source column (written before T6) are read with the legacy loader rules:
+    # first S_/T_/Y_ row as protein proxy, five-column drop, RNA fallback. Old toy layout: protein rows as S_protein.
+    sheets=pd.read_excel(workbook_file[0],sheet_name=None)
+    sheets['Beta Values']=sheets['Beta Values'].drop(columns='Source')
+    workbook=load_workbook(sheets)
     original=pd.read_csv(RAW)
+    original['Psite']=original['Psite'].fillna('S_protein')
     raw=original[['GeneID','Psite']].copy()
     values=np.c_[np.full((len(raw),5),999.), original.drop(columns=['GeneID','Psite']).to_numpy()]
     for i in range(14):raw[f'x{i+1}']=values[:,i]
@@ -90,6 +95,26 @@ def test_legacy_prefix_drop_and_full_rna_fallback(workbook_file):
     assert result.targets['G0']['complete']
     assert 'input3 mRNA fallback' in result.tables['protein_phosphosite_components']['source'].tolist()
     assert legacy_signals(None,workbook.observed,9,fallback)==({}, {})
+
+
+def test_source_column_selects_signals(workbook_file):
+    # T6: a TF-level beta with Source "mrna" uses input3, "protein" the empty-Psite input1 row, never a site.
+    sheets=pd.read_excel(workbook_file[0],sheet_name=None)
+    workbook=load_workbook(sheets)
+    original=pd.read_csv(RAW)
+    raw=original[original['GeneID']!='TF0']
+    mrna=original[original['GeneID']=='TF0'].drop(columns='Psite')
+    beta=sheets['Beta Values'].copy();beta.loc[beta['TF'].eq('TF0')&beta['PSite'].isna(),'Source']='mrna'
+    sheets['Beta Values']=beta
+    result=analyze(load_workbook(sheets),raw,mrna)
+    assert result.targets['G0']['complete']
+    np.testing.assert_allclose(result.targets['G0']['prediction'],workbook.estimated.loc['G0'],atol=1e-12)
+    components=result.tables['protein_phosphosite_components'].set_index(['TF','PSite'])
+    assert components.loc[('TF0',''),'source']=='input3 mRNA fallback'
+    assert components.loc[('TF1',''),'source']=='input1 protein'
+    beta.loc[beta['TF'].eq('TF0')&beta['PSite'].isna(),'Source']='bogus'
+    sheets['Beta Values']=beta
+    with pytest.raises(ValueError):load_workbook(sheets)
 
 
 def test_empty_edges_and_zero_signals(workbook_file):
@@ -123,7 +148,7 @@ def test_negative_effects_and_network_roles(workbook_file):
     beta=sheets['Beta Values'];mask=beta['TF']=='TF1'
     beta.loc[mask,'Value']=[-1.,2.]
     raw=pd.read_csv(RAW)
-    raw.loc[(raw['GeneID']=='TF1')&(raw['Psite']=='S_protein'),raw.columns[2:]]=2.
+    raw.loc[(raw['GeneID']=='TF1')&(raw['Psite'].isna()),raw.columns[2:]]=2.
     raw.loc[(raw['GeneID']=='TF1')&(raw['Psite']=='S_1'),raw.columns[2:]]=0.
     result=analyze(load_workbook(sheets),raw)
     assert (result.effects['TF1']<0).all()

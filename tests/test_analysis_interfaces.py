@@ -35,7 +35,10 @@ def test_root_cleanup_and_no_legacy_runtime_imports():
         for path in (ROOT/folder).rglob('*.py'):
             for node in ast.walk(ast.parse(path.read_text())):
                 imports=[n.name for n in node.names] if isinstance(node,ast.Import) else [node.module or ''] if isinstance(node,ast.ImportFrom) else []
-                assert not any(n.split('.')[0].lower() in forbidden or n.startswith('scipy.optimize') for n in imports),path
+                # scipy.optimize only in the approved SLSQP driver (AGENTS.md, DECISIONS_T6)
+                allowed=path==ROOT/'tfopt/local/opt/slsqp.py'
+                assert not any(n.split('.')[0].lower() in forbidden or (n.startswith('scipy.optimize') and not allowed)
+                               for n in imports),path
 
 
 def test_tf_specific_diagrams_and_missing_renderer(monkeypatch,tmp_path):
