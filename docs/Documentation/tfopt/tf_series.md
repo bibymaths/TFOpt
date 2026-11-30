@@ -3,6 +3,8 @@
 This note records the approved model of a TF's activity (DECISIONS_T6, owner decision) and the two defects it
 corrects. Only the regulator base series $X_i$ and the time alignment of input1 changed. The objective, the
 constraints and the bounds are unchanged.
+The settings are described in the [Configuration Reference](../configuration.md); the model as a whole in
+[TF Optimization](README.md).
 
 ## Model
 
@@ -42,8 +44,8 @@ simulated TF protein drives transcription. The TF's own mRNA is only a fallback 
 | key | values | meaning |
 |---|---|---|
 | `tf_protein_source` | `protein_then_mrna` (default), `mrna`, `legacy_first_site` | how $X_i$ is chosen; `legacy_first_site` reproduces the shipped behaviour and is for control runs only |
-| `ms_time_points` | the 14 MS times (min) | times of input1's columns |
-| `time_points` | the 9 RNA times (min) | times of input3's columns, which are the fit times |
+| `ms_time_points` | required (no default); 14 MS times for the shipped data | times (min) of input1's columns |
+| `time_points` | required (no default); 9 RNA times for the shipped data | times (min) of input3's columns, which are the fit times |
 | `ms_alignment` | `by_time` (default), `legacy_position` | how input1 series are taken at the RNA times |
 
 The Beta Values sheet has a `Source` column. On each TF-level row (empty PSite) it gives the series that β multiplies

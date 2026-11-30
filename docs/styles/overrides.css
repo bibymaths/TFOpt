@@ -1,6 +1,22 @@
-/* Twin repository typography and readable scientific content. */
-:root { --md-primary-fg-color: #4051b5; }
-.md-typeset { font-size: .82rem; line-height: 1.65; }
-.md-typeset table:not([class]) { font-size: .72rem; }
-.md-typeset h1, .md-typeset h2 { font-weight: 600; }
-.md-typeset .arithmatex { overflow-x: auto; }
+/* Default: light image visible */
+.only-dark {
+  display: none;
+}
+
+.only-light {
+  display: block;
+}
+
+/* Dark mode */
+[data-md-color-scheme="slate"] .only-light {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .only-dark {
+  display: block;
+}
+
+/* Wide equations scroll instead of overflowing the page */
+.md-typeset .arithmatex {
+  overflow-x: auto;
+}
