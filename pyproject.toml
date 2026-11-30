@@ -50,9 +50,9 @@ Changelog = "https://github.com/bibymaths/TFOpt/blob/main/docs/CHANGELOG.md"
 Issues = "https://github.com/bibymaths/TFOpt/issues"
 
 [project.scripts]
-tfopt = "tfopt.cli:main"
-tfopt-local = "tfopt.local.__main__:main"
-tfopt-app = "tfopt.app.__main__:main"
+tfopt = "tfopt.cli:console_main"
+tfopt-local = "tfopt.local.__main__:console_main"
+tfopt-app = "tfopt.app.__main__:console_main"
 
 [tool.setuptools]
 py-modules = ["config_loader"]

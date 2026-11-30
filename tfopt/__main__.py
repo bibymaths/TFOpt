@@ -1,7 +1,5 @@
-"""``python -m tfopt``: the ``tfopt`` command (see ``tfopt.cli``)."""
-import sys
-
-from tfopt.cli import main
+"""``python -m tfopt``: the ``tfopt`` command (see ``tfopt.cli``), with a clean exit."""
+from tfopt.cli import console_main
 
 if __name__ == '__main__':
-    sys.exit(main())
+    console_main()

@@ -257,5 +257,10 @@ def main(argv=None) -> int:
             'app': _app}[args.command](args)
 
 
+def console_main() -> None:
+    """Console script ``tfopt``: `main` with a clean exit (``tfopt._exit.run_and_exit``)."""
+    from tfopt._exit import run_and_exit
+    run_and_exit(main)
+
 if __name__ == '__main__':
-    sys.exit(main())
+    console_main()

@@ -52,5 +52,11 @@ def main(argv=None):
     return result
 
 
+def console_main() -> None:
+    """Console script ``tfopt-local``: `main` with a clean exit (``tfopt._exit.run_and_exit``); a fit that did not
+    succeed exits with status 1."""
+    from tfopt._exit import run_and_exit
+    run_and_exit(main)
+
 if __name__ == '__main__':
-    main()
+    console_main()

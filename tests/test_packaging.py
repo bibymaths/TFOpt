@@ -60,7 +60,7 @@ def test_distribution_layout_and_version():
     import tfopt
     assert PYPROJECT["project"]["name"] == "tfopt" and tfopt.__version__ == PYPROJECT["project"]["version"]
     assert PYPROJECT["tool"]["setuptools"]["packages"]["find"]["include"] == ["tfopt", "tfopt.*"]
-    assert PYPROJECT["project"]["scripts"]["tfopt-local"] == "tfopt.local.__main__:main"
+    assert PYPROJECT["project"]["scripts"]["tfopt-local"] == "tfopt.local.__main__:console_main"
     # shipped code imports only tfopt.* (processing/ is a repository alias of tfopt.processing)
     import ast
     for path in (ROOT / "tfopt").rglob("*.py"):
@@ -71,8 +71,8 @@ def test_distribution_layout_and_version():
 
 def test_console_scripts_license_and_package_data():
     scripts = PYPROJECT["project"]["scripts"]
-    assert scripts == {"tfopt": "tfopt.cli:main", "tfopt-local": "tfopt.local.__main__:main",
-                       "tfopt-app": "tfopt.app.__main__:main"}
+    assert scripts == {"tfopt": "tfopt.cli:console_main", "tfopt-local": "tfopt.local.__main__:console_main",
+                       "tfopt-app": "tfopt.app.__main__:console_main"}
     assert PYPROJECT["project"]["license"] == "BSD-3-Clause" and PYPROJECT["project"]["license-files"] == ["LICENSE", "THIRD_PARTY.md"]
     assert (ROOT / "LICENSE").read_text().startswith("BSD 3-Clause License")
     assert "Copyright (c) 2025-2026, Philomina Lillie Normann and Abhinav Mishra" in (ROOT / "LICENSE").read_text()
