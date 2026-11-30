@@ -3,7 +3,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
-from tfopt.local.config.constants import OUT_FILE
 
 
 def save_results_to_excel(
@@ -12,10 +11,12 @@ def save_results_to_excel(
         expression_matrix, predictions,
         objective_value,
         reg_map,
-        filename=OUT_FILE,
+        filename=None,
         tf_sources=None,
         prediction_transform="clip",
         kkt_report=None,
+        method=None,
+        prediction_check=None,
 ):
     """
     Save the optimization results to an Excel file.
@@ -33,6 +34,8 @@ def save_results_to_excel(
         filename (str): Path to the output Excel file.
         tf_sources (dict, optional): TF -> series behind its TF-level beta ("protein" | "mrna" | "first_site").
             When given, the Beta sheet gets a "Source" column: that value on the TF-level row, "site" on site rows.
+        prediction_check (DataFrame, optional): ``tfopt.local.utils.params.prediction_check``'s table; when given,
+            it is the sheet "Prediction Check" and Optimization Results gains "Targets with a negative prediction".
     """
     # --- Alpha Values ---
     alpha_rows = []
@@ -70,8 +73,14 @@ def save_results_to_excel(
     # --- Optimization Results ---
     from tfopt.fitanalysis.metrics import fit_metrics
     metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions),
-               "Prediction transform": prediction_transform}  # I2: transform used in the objective and Estimated
+               "Prediction transform": prediction_transform,  # I2: transform used in the objective and Estimated
+               **({} if method is None else {"Method": method}),  # as KinOpt 0.11's Summary rows
+               **({} if prediction_check is None else
+                  {"Targets with a negative prediction": int(prediction_check["negative"].sum())})}
     df_metrics = pd.DataFrame(metrics.items(), columns=["Metric", "Value"])
+    if filename is None:  # the configured workbook (read on use, not at import)
+        from tfopt.local.config import constants
+        filename = constants.OUT_FILE
     Path(filename).parent.mkdir(parents=True, exist_ok=True)
 
     with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
@@ -84,6 +93,8 @@ def save_results_to_excel(
         if kkt_report is not None:  # I5 (#13): KKT conditions with verdicts, and the multipliers
             kkt_report.conditions.to_excel(writer, sheet_name="KKT Diagnostics", index=False)
             kkt_report.multipliers.to_excel(writer, sheet_name="KKT Multipliers", index=False)
+        if prediction_check is not None:
+            prediction_check.to_excel(writer, sheet_name="Prediction Check", index=False)
 
 
 def export_to_ode_data_dir(out_file, ode_data_dir, enabled=False):

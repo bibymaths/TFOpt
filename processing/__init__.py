@@ -1,1 +1,1 @@
-"""TF-specific input validation and regulatory mapping."""
+"""Alias package of tfopt.processing (repository compatibility; not part of the distribution)."""

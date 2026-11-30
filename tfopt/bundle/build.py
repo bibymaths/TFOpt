@@ -1,0 +1,566 @@
+"""Build a TFOpt run bundle from a results folder (as ``kinopt.bundle.build``, for TFOpt's model and outputs).
+
+A run bundle follows phoskintime-vis's bundle conventions: a folder ``<run>.tfopt/`` (optionally zipped to
+``<run>.tfopt.zip``) with ``manifest.json`` at the root and the files under ``provenance/``, ``tables/`` (Parquet),
+``arrays/`` (``.npy``) and ``resim/``. The tables and their columns are defined by the contract
+``contracts/tfopt/1.0/tables.json``; every table is written with the contract's dtypes, and null means missing
+(never 0). TFOpt's model: mRNA_i(t) = transform(Σ_TF α_i,TF · (β_TF,0 · X_TF(t) + Σ_s β_TF,s · S_TF,s(t))).
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import logging
+import shutil
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from tfopt.bundle.contract import BUNDLE_SCHEMA, load_contract
+
+#: TFOpt has no archival DOI yet (CITATION.cff); the manifest records null.
+TFOPT_DOI = None
+TFOPT_REPOSITORY = "https://github.com/bibymaths/TFOpt"
+#: Inputs larger than this are referenced by sha256 instead of copied (bytes).
+DEFAULT_MAX_INPUT_BYTES = 50 * 1024 * 1024
+#: Largest |Estimated − reconstruction| for which the workbook counts as reproduced from the inputs.
+RECONSTRUCTION_TOL = 1e-10
+_PA_TYPES = {"string": pa.string(), "int64": pa.int64(), "float64": pa.float64(), "bool": pa.bool_()}
+_ID_COLUMNS = {"mRNA": str, "TF": str, "PSite": str}
+#: Column renames of the analysis tables (tfopt.analysis.network_readout) to the contract's names.
+_RENAME = {"mRNA": "mrna", "TF": "tf", "PSite": "psite"}
+_INPUT_DEPENDENT = ("reconstruction", "tf_activity", "contributions", "regulatory_effect_summary",
+                    "protein_phosphosite_components", "target_dominant_regulators", "regulatory_load",
+                    "knockout_effects", "edge_contributions", "beta_bound_pressure", "alpha_summary", "fit_quality",
+                    "network_edges", "network_nodes")
+
+
+@contextlib.contextmanager
+def _quiet():
+    """Suppress logging and stdout while the bundle re-runs analyses on a finished run."""
+    previous = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            yield
+    finally:
+        logging.disable(previous)
+
+
+def _sha256(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _find(results_dir: Path, name: str) -> Path | None:
+    for candidate in (results_dir / name, results_dir / "General" / name):
+        if candidate.exists():
+            return candidate
+    hits = sorted(results_dir.rglob(name))
+    return hits[0] if hits else None
+
+
+def _site(value):
+    """Phosphosite label, or None for a TF-level row (empty or NaN PSite)."""
+    if value is None or (isinstance(value, float) and np.isnan(value)) or str(value).strip() == "":
+        return None
+    return str(value).strip()
+
+
+def _transform(values, transform):
+    from tfopt.fitanalysis.regulatory import _transform as regulatory_transform
+    return regulatory_transform(values, transform)
+
+
+# --------------------------------------------------------------------------------------------- tables
+
+def _tidy_series(sheet: pd.DataFrame, time_points) -> pd.DataFrame:
+    cols = [c for c in sheet.columns if str(c).startswith("x")]
+    if len(cols) != len(time_points):
+        raise ValueError(f"the workbook has {len(cols)} time columns, the run's RNA grid {len(time_points)}")
+    out = sheet.rename(columns={sheet.columns[0]: "mrna"})
+    out = out.melt(id_vars=["mrna"], value_vars=cols, var_name="col", value_name="value")
+    out["time"] = out["col"].map({c: float(time_points[i]) for i, c in enumerate(cols)})
+    return out[["mrna", "time", "value"]]
+
+
+def _parameter_labels(observed, alpha, beta, n_params):
+    """Labels of the parameter vector (as tfopt.api.run's KKT labels) and the rows of multistart_parameters.
+
+    α: per mRNA (Observed order) one slot per TF, padded to the widest mRNA; then β per TF (TF-level, then sites).
+    Returns ``(labels, rows)`` with rows ``(index, parameter, mrna, tf, component)``, or ``(None, None)`` if the
+    vector does not have that shape.
+    """
+    genes = [str(g) for g in observed["mRNA"]]
+    n_beta = len(beta)
+    n_slots = n_params - n_beta
+    if not genes or n_slots < 0 or n_slots % len(genes):
+        return None, None
+    n_reg = n_slots // len(genes)
+    by_gene = {g: list(alpha.loc[alpha["mRNA"].astype(str) == g, "TF"].astype(str)) for g in genes}
+    if any(len(tfs) > n_reg for tfs in by_gene.values()):
+        return None, None
+    labels, rows = [], []
+    for i, gene in enumerate(genes):
+        tfs = by_gene[gene]
+        for j in range(n_reg):
+            tf = tfs[j] if j < len(tfs) else None
+            labels.append(f"alpha {gene} {tf if tf is not None else 'padding'}")
+            if tf is not None:
+                rows.append((i * n_reg + j, "alpha", gene, tf, None))
+    for k, (tf, site) in enumerate(zip(beta["TF"].astype(str), beta["PSite"].map(_site))):
+        labels.append(f"beta {tf} {site if site is not None else 'TF'}")
+        rows.append((n_slots + k, "beta", None, tf, site))
+    return labels, rows
+
+
+def _analysis_table(name, df: pd.DataFrame) -> pd.DataFrame:
+    """An analysis table of tfopt.analysis with the contract's lowercase column names (PSite '' → null)."""
+    out = df.rename(columns=_RENAME)
+    if name == "beta_bound_pressure":
+        out = out.rename(columns={"Value": "beta"})
+    out.columns = [str(c).lower() for c in out.columns]
+    if "psite" in out.columns:
+        out["psite"] = out["psite"].map(_site)
+    return out.reset_index(drop=True)
+
+
+def _verified_inputs(run_config) -> dict:
+    """Input name → path, for the inputs that still exist with the sha256 the run recorded."""
+    out = {}
+    for item in run_config.get("inputs", []):
+        src = Path(item["path"])
+        if src.exists() and _sha256(src) == item["sha256"]:
+            out[item["name"]] = src
+    return out
+
+
+def _signals(run_config, workbook, inputs):
+    """The series the model used for every β row, on the RNA grid: {(tf, site or ''): values} and their source."""
+    from tfopt.fitanalysis.workbook import legacy_signals, workbook_signals
+    cfg = run_config["config"]
+    if "Source" in workbook.beta.columns:
+        return workbook_signals(inputs["input1"], workbook.beta, workbook.observed, workbook.times,
+                                inputs["input3"], cfg["ms_time_points"], cfg.get("ms_alignment", "by_time"))
+    return legacy_signals(inputs["input1"], workbook.observed, len(workbook.times), inputs["input3"])
+
+
+def _signal_tables(run_config, results_dir, inputs) -> tuple[dict, pd.DataFrame]:
+    """tf_activity, contributions and reconstruction (TFOpt's model, in NumPy), and the resim tf_series."""
+    from tfopt.analysis import load_run
+    run = load_run(results_dir)
+    wb = run.workbook
+    times = np.asarray(wb.times, dtype=float)
+    vectors, source = _signals(run_config, wb, inputs)
+    series_rows, activity = [], {}
+    for tf, group in wb.beta.groupby("TF", sort=False):
+        total, complete = np.zeros(len(times)), True
+        for site, beta in zip(group["PSite"], group["Value"].astype(float)):
+            values = vectors.get((tf, site))
+            if values is None:
+                complete = complete and beta == 0.0
+                values_out = np.full(len(times), np.nan)
+            else:
+                values_out = np.asarray(values, dtype=float)
+                total = total + beta * values_out
+            for t, v in zip(times, values_out):
+                series_rows.append((tf, _site(site), source.get((tf, site)), float(t), v))
+        activity[tf] = total if complete else np.full(len(times), np.nan)
+    tf_series = pd.DataFrame(series_rows, columns=["tf", "component", "source", "time", "value"])
+    t = {"tf_activity": pd.DataFrame([(tf, float(tm), v) for tf, a in activity.items() for tm, v in zip(times, a)],
+                                     columns=["tf", "time", "activity"])}
+    contrib_rows, recon_rows = [], []
+    for gene in wb.observed.index:
+        group = wb.alpha[wb.alpha["mRNA"] == gene]
+        total = np.zeros(len(times))
+        for tf, a in zip(group["TF"], group["Value"].astype(float)):
+            act = activity.get(tf)
+            # As tfopt.fitanalysis.regulatory.analyze: only a zero α permits a TF without a complete activity.
+            c = np.zeros(len(times)) if a == 0 else np.full(len(times), np.nan) if act is None else a * act
+            total = total + c
+            contrib_rows += [(gene, tf, float(tm), v) for tm, v in zip(times, c)]
+        estimated = wb.estimated.loc[gene].to_numpy(dtype=float)
+        err = float(np.max(np.abs(_transform(total, wb.prediction_transform) - estimated))) if len(group) else np.nan
+        recon_rows.append((gene, err if np.isfinite(err) else None, RECONSTRUCTION_TOL,
+                           bool(np.isfinite(err) and err <= RECONSTRUCTION_TOL)))
+    t["contributions"] = pd.DataFrame(contrib_rows, columns=["mrna", "tf", "time", "contribution"])
+    t["reconstruction"] = pd.DataFrame(recon_rows, columns=["mrna", "max_abs_error", "tolerance", "reproduced"])
+    return t, tf_series
+
+
+def _network_tables(edges: pd.DataFrame, knockout: pd.DataFrame) -> dict:
+    """network_edges and network_nodes from tfopt.fitanalysis.networks.build_network (contribution mode)."""
+    from tfopt.fitanalysis.networks import build_network
+    graph = build_network(edges, knockout, mode="contribution")
+    deltas = {(r.mRNA, r.TF): float(r.delta_auc) for r in knockout.itertuples()}
+    rows = []
+    for source, target, d in graph.edges(data=True):
+        tf, gene = graph.nodes[source]["label"], graph.nodes[target]["label"]
+        rows.append((tf, gene, d["alpha"], d["effect"], deltas.get((gene, tf)),
+                     None if d["sign"] is None else float(d["sign"]), float(d["weight"])))
+    nodes = [(n, d["kind"], d["label"], int(graph.degree(n))) for n, d in graph.nodes(data=True)]
+    return {"network_edges": pd.DataFrame(rows, columns=["tf", "mrna", "alpha", "signed_auc", "delta_auc", "sign",
+                                                         "weight"]),
+            "network_nodes": pd.DataFrame(nodes, columns=["node", "kind", "label", "degree"])}
+
+
+def build_tables(results_dir) -> tuple[dict, dict]:
+    """Assemble every bundle table from a results folder.
+
+    Args:
+        results_dir (str | Path): A results folder written by ``tfopt.api.run`` (or the command line).
+
+    Returns:
+        tuple: ``(tables, context)``: ``tables`` maps table name to DataFrame; ``context`` holds the provenance,
+        the parameter matrix of the multistart, the TF series used for re-simulation, the verified inputs, and
+        ``missing``/``skipped``/``warnings`` entries for the manifest.
+
+    Raises:
+        FileNotFoundError: The folder has no run_config.json (a run written before the library API).
+    """
+    results_dir = Path(results_dir)
+    rc_path = results_dir / "run_config.json"
+    if not rc_path.exists():
+        raise FileNotFoundError(f"{rc_path} is missing: bundles need a run written by tfopt.api.run or tfopt run")
+    run_config = json.loads(rc_path.read_text())
+    cfg = run_config["config"]
+    workbook = _find(results_dir, cfg.get("out_file", "tfopt_results.xlsx"))
+    if workbook is None:
+        raise FileNotFoundError(f"{cfg.get('out_file', 'tfopt_results.xlsx')} not found in {results_dir}")
+    sheets = pd.read_excel(workbook, sheet_name=None, dtype=_ID_COLUMNS)
+    tp = [float(t) for t in cfg["time_points"]]
+    lower, upper = float(cfg["lower_bound"]), float(cfg["upper_bound"])
+    missing, skipped, warnings = [], [], []
+
+    alpha = sheets["Alpha Values"].copy()
+    beta = sheets["Beta Values"].copy()
+    observed, estimated = sheets["Observed"], sheets["Estimated"]
+
+    t = {}
+    t["edge_weights"] = pd.DataFrame({"mrna": alpha["mRNA"], "tf": alpha["TF"], "alpha": alpha["Value"]})
+    t["regulator_weights"] = pd.DataFrame({"tf": beta["TF"], "component": beta["PSite"].map(_site),
+                                           "source": beta["Source"] if "Source" in beta else None,
+                                           "beta": beta["Value"], "lower": lower, "upper": upper})
+    t["observed"] = _tidy_series(observed, tp)
+    t["estimated"] = _tidy_series(estimated, tp)
+    t["residuals"] = _tidy_series(sheets["Residuals"], tp)
+
+    summ = pd.read_csv(_find(results_dir, "multistart_summary.csv")).sort_values("start_id").reset_index(drop=True)
+    npz = np.load(_find(results_dir, "multistart_params.npz"))
+    order = np.argsort(npz["start_id"])
+    params = np.asarray(npz["X"], dtype=np.float64)[order]
+    start_ids = np.asarray(npz["start_id"])[order].astype(np.int64)
+    summ = summ.set_index("start_id").loc[start_ids].reset_index()
+    seeds_run = run_config.get("seeds", {}).get("multistart", [])
+    seeds = [int(s) if pd.notna(s) else int(seeds_run[int(i)])
+             for s, i in zip(summ["seed"] if "seed" in summ else [np.nan] * len(summ), start_ids)]
+    selected = int(run_config["selected_start"])
+    t["multistart"] = pd.DataFrame({"start": start_ids, "seed": seeds, "objective": summ["fun"],
+                                    "success": summ["success"].astype(bool),
+                                    "residual": summ["constraint_violation"],
+                                    "accepted": summ["accepted"].astype(bool), "selected": start_ids == selected})
+    fun = summ["fun"].astype(float)
+
+    def col(name):
+        return summ[name] if name in summ else None
+    t["convergence"] = pd.DataFrame({
+        "start": start_ids, "rank": fun.rank(method="first").astype(np.int64), "objective": fun,
+        "delta_from_best": fun - fun.min(), "success": summ["success"].astype(bool),
+        "constr_violation": summ["constraint_violation"], "runtime_s": col("runtime_s"),
+        "param_l2_norm": np.linalg.norm(params, axis=1), "nit": col("nit"), "final_error": col("final_error"),
+        "feasible": summ["feasible"].astype(bool) if "feasible" in summ else summ["success"].astype(bool),
+        **{k: col(k) for k in ("kkt_passed", "kkt_stationarity", "kkt_primal_feasibility", "kkt_dual_feasibility",
+                               "kkt_complementary_slackness")}})
+
+    labels, label_rows = _parameter_labels(observed, alpha, beta, params.shape[1])
+    if labels is None:
+        missing.append({"item": "table multistart_parameters",
+                        "reason": "the parameter vectors do not match the workbook's α and β layout"})
+        labels = [f"p{i}" for i in range(params.shape[1])]
+    else:
+        rows = [(int(sid), idx, kind, g, tf, comp, float(x[idx]))
+                for sid, x in zip(start_ids, params) for idx, kind, g, tf, comp in label_rows]
+        t["multistart_parameters"] = pd.DataFrame(rows, columns=["start", "index", "parameter", "mrna", "tf",
+                                                                 "component", "value"])
+        if selected in set(start_ids.tolist()):
+            x = params[list(start_ids).index(selected)]
+            wb_values = np.r_[alpha["Value"].to_numpy(float), beta["Value"].to_numpy(float)]
+            diff = float(np.max(np.abs(x[[r[0] for r in label_rows]] - wb_values), initial=0.0))
+            if diff > 1e-8:
+                warnings.append({"code": "selected_start_differs",
+                                 "message": f"the selected start's parameters differ from the workbook by up to "
+                                            f"{diff:.3g} (the workbook holds the polished fit)"})
+
+    summary = sheets["Optimization Results"]
+    num = pd.to_numeric(summary["Value"], errors="coerce")
+    t["metrics"] = pd.DataFrame({"metric": summary["Metric"].astype(str), "value": num,
+                                 "text": [None if pd.notna(n) else (None if pd.isna(v) else str(v))
+                                          for n, v in zip(num, summary["Value"])]})
+
+    tol = float(cfg.get("feasibility_tol", 1e-8))
+    rows = []
+    for gene, grp in alpha.groupby("mRNA", sort=False):
+        r = abs(float(grp["Value"].sum()) - 1.0)
+        rows.append(("alpha_sum", str(gene), r, tol, r <= tol))
+    for tf, grp in beta.groupby("TF", sort=False):
+        r = abs(float(grp["Value"].sum()) - 1.0)
+        rows.append(("beta_sum", str(tf), r, tol, r <= tol))
+    for g, tf, v in alpha[["mRNA", "TF", "Value"]].itertuples(index=False):
+        r = max(0.0 - v, v - 1.0)
+        if r > tol:
+            rows.append(("alpha_bound", f"{g} {tf}", float(r), tol, False))
+    for tf, p, v in beta[["TF", "PSite", "Value"]].itertuples(index=False):
+        r = max(lower - v, v - upper)
+        if r > tol:
+            rows.append(("beta_bound", f"{tf} {_site(p) or 'TF'}", float(r), tol, False))
+    t["constraint_checks"] = pd.DataFrame(rows, columns=["check", "label", "residual", "tolerance", "passed"])
+
+    if "KKT Diagnostics" in sheets:
+        k = sheets["KKT Diagnostics"]
+        t["kkt_conditions"] = pd.DataFrame({"condition": k["condition"], "residual": k["residual"],
+                                            "tolerance": k["tolerance"], "passed": k["passed"].astype(bool),
+                                            "source": (run_config.get("kkt") or {}).get("source")})
+    else:
+        missing.append({"item": "table kkt_conditions", "reason": "the workbook has no KKT Diagnostics sheet"})
+    if "KKT Multipliers" in sheets:
+        km = sheets["KKT Multipliers"]
+        t["kkt_multipliers"] = pd.DataFrame({"kind": km["kind"], "index": km["index"].astype(np.int64),
+                                             "label": km["label"], "value": km["value"]})
+    else:
+        missing.append({"item": "table kkt_multipliers", "reason": "the workbook has no KKT Multipliers sheet"})
+    if "Prediction Check" in sheets:
+        pc = sheets["Prediction Check"]
+        t["prediction_check"] = pd.DataFrame({"mrna": pc["mRNA"].astype(str), "min_prediction": pc["min_prediction"],
+                                              "negative_points": pc["negative_points"].astype(np.int64),
+                                              "negative": pc["negative"].astype(bool)})
+    else:
+        missing.append({"item": "table prediction_check", "reason": "the workbook has no Prediction Check sheet"})
+
+    from tfopt.analysis import curve_similarity, network_readout
+    cs = curve_similarity(observed, estimated, tp)
+    t["curve_similarity"] = pd.DataFrame({"mrna": cs["mRNA"], "valid": cs["valid"].astype(bool),
+                                          "has_missing_values": cs["has_missing_values"].astype(bool),
+                                          "frechet": cs["frechet"], "frechet_rank": cs["frechet_rank"]})
+
+    # The analyses re-read the series the run used: input1 and input3, unchanged since the run.
+    inputs = _verified_inputs(run_config)
+    tf_series = None
+    if "input1" in inputs and "input3" in inputs:
+        with _quiet():
+            signal_tables, tf_series = _signal_tables(run_config, results_dir, inputs)
+            readout = network_readout(results_dir, inputs["input1"], inputs["input3"])
+        t.update(signal_tables)
+        for w in readout.pop("warnings", pd.DataFrame({"warning": []}))["warning"]:
+            warnings.append({"code": "analysis", "message": str(w)})
+        for name, df in readout.items():
+            t[name] = _analysis_table(name, df)
+        if "edge_contributions" in readout and "knockout_effects" in readout:
+            t.update(_network_tables(readout["edge_contributions"], readout["knockout_effects"]))
+    else:
+        for name in _INPUT_DEPENDENT:
+            missing.append({"item": f"table {name}", "reason": "input1 or input3 not available or changed since "
+                                                               "the run"})
+
+    context = {"run_config": run_config, "workbook": workbook, "results_dir": results_dir, "params": params,
+               "param_labels": labels, "start_ids": start_ids, "tf_series": tf_series, "time_points": tp,
+               "missing": missing, "skipped": skipped, "warnings": warnings}
+    return t, context
+
+
+def _typed_table(name: str, df: pd.DataFrame, spec: dict) -> pa.Table:
+    """Cast a DataFrame to the contract's columns and dtypes (extra columns are kept as inferred)."""
+    df = df.reset_index(drop=True)
+    arrays, fields = [], []
+    for col in spec["columns"]:
+        if col["name"] not in df.columns:
+            raise ValueError(f"table {name}: column {col['name']} is missing")
+        typ = _PA_TYPES[col["dtype"]]
+        pylist = [None if (v is None or v is pd.NA or (isinstance(v, float) and np.isnan(v))) else v
+                  for v in df[col["name"]].astype(object).tolist()]
+        cast = {"string": str, "int64": int, "float64": float, "bool": bool}[col["dtype"]]
+        pylist = [None if v is None else cast(v) for v in pylist]
+        if not col["nullable"] and any(v is None for v in pylist):
+            raise ValueError(f"table {name}: column {col['name']} has missing values but is not nullable")
+        arrays.append(pa.array(pylist, type=typ))
+        fields.append(pa.field(col["name"], typ, nullable=bool(col["nullable"])))
+    for extra in [c for c in df.columns if c not in {x["name"] for x in spec["columns"]}]:
+        arr = pa.array(df[extra].astype(object).where(df[extra].notna(), None).tolist())
+        arrays.append(arr)
+        fields.append(pa.field(str(extra), arr.type))
+    return pa.Table.from_arrays(arrays, schema=pa.schema(fields))
+
+
+def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MAX_INPUT_BYTES) -> Path:
+    """Write a run bundle for a results folder (the folder's own files are not changed).
+
+    Args:
+        results_dir (str | Path): A results folder written by ``tfopt.api.run`` or the command line.
+        out_dir (str | Path | None): Bundle folder to write; default ``<results_dir>.tfopt`` next to it. It must
+            not exist yet.
+        zip (bool): Also write ``<bundle>.zip`` (the folder is kept); the zip path is returned.
+        max_input_bytes (int): Inputs larger than this are referenced by sha256 instead of copied.
+
+    Returns:
+        Path: The bundle folder, or the zip file with ``zip=True``.
+
+    Raises:
+        FileExistsError: The bundle folder already exists.
+    """
+    from tfopt import __version__
+    results_dir = Path(results_dir)
+    out = Path(out_dir) if out_dir is not None else results_dir.parent / f"{results_dir.name}.tfopt"
+    if out.exists():
+        raise FileExistsError(f"{out} exists; choose a new bundle folder")
+    contract = load_contract()
+    tables, ctx = build_tables(results_dir)
+    rc = ctx["run_config"]
+    missing, skipped, warnings = ctx["missing"], ctx["skipped"], ctx["warnings"]
+
+    staging = out.with_name(out.name + f".partial-{uuid.uuid4().hex[:8]}")
+    (staging / "provenance").mkdir(parents=True)
+    files = []
+
+    def record(path: Path, kind: str, **extra):
+        files.append({"path": path.relative_to(staging).as_posix(), "sha256": _sha256(path),
+                      "bytes": path.stat().st_size, "kind": kind, **extra})
+
+    try:
+        # provenance
+        prov = staging / "provenance"
+        shutil.copy2(ctx["workbook"], prov / ctx["workbook"].name)
+        (prov / "run_config.json").write_text(json.dumps(rc, indent=2, default=str))
+        (prov / "config_resolved.json").write_text(json.dumps(rc["config"], indent=2, default=str))
+        diag = results_dir / "diagnostics.json"
+        if diag.exists():
+            shutil.copy2(diag, prov / "diagnostics.json")
+        logs = sorted((results_dir / "logs").glob("*.log")) if (results_dir / "logs").exists() else []
+        if logs:
+            (prov / "logs").mkdir()
+            for log in logs:
+                shutil.copy2(log, prov / "logs" / log.name)
+        else:
+            missing.append({"item": "logs", "reason": "no log files in the results folder"})
+        inputs = []
+        for item in rc["inputs"]:
+            src = Path(item["path"])
+            entry = {"name": item["name"], "sha256": item["sha256"], "bytes": int(item["bytes"]),
+                     "description": f"{item['name']}.csv as used by the run", "copied": False}
+            if src.exists() and _sha256(src) == item["sha256"] and src.stat().st_size <= max_input_bytes:
+                (prov / "inputs").mkdir(exist_ok=True)
+                shutil.copy2(src, prov / "inputs" / f"{item['name']}.csv")
+                entry["copied"] = True
+                entry["path"] = f"provenance/inputs/{item['name']}.csv"
+            else:
+                reason = ("larger than the copy limit" if src.exists() and src.stat().st_size > max_input_bytes
+                          else "not available or changed since the run")
+                warnings.append({"code": "input_not_copied",
+                                 "message": f"{item['name']} {reason}; referenced by sha256"})
+            inputs.append(entry)
+        for p in sorted(prov.rglob("*")):
+            if p.is_file():
+                record(p, "provenance")
+
+        # tables
+        (staging / "tables").mkdir()
+        listed_missing = {m["item"] for m in missing}
+        for name, spec in contract["tables"].items():
+            if name not in tables:
+                if f"table {name}" not in listed_missing:
+                    missing.append({"item": f"table {name}", "reason": "not produced"})
+                continue
+            table = _typed_table(name, tables[name], spec)
+            path = staging / "tables" / f"{name}.parquet"
+            pq.write_table(table, path)
+            record(path, "table", table=name, rows=table.num_rows,
+                   columns=[{"name": f.name, "dtype": next((c["dtype"] for c in spec["columns"]
+                                                            if c["name"] == f.name), str(f.type)),
+                             "nullable": f.nullable} for f in table.schema])
+        for name in sorted(set(tables) - set(contract["tables"])):
+            skipped.append({"item": f"table {name}", "reason": f"not in contract {BUNDLE_SCHEMA}"})
+
+        # arrays
+        (staging / "arrays").mkdir()
+        arr_path = staging / "arrays" / "multistart_params.npy"
+        np.save(arr_path, np.asarray(ctx["params"], dtype=np.float64))
+        record(arr_path, "array", array={"name": "multistart_params", "dtype": "float64",
+                                         "shape": list(np.shape(ctx["params"])), "axes": ["start", "parameter"],
+                                         "starts": [int(s) for s in ctx["start_ids"]]})
+
+        # resim: what a viewer needs to recompute predictions under changed weights
+        if ctx["tf_series"] is not None:
+            (staging / "resim").mkdir()
+            spec = contract["resim"]["tf_series"]
+            path = staging / "resim" / "tf_series.parquet"
+            table = _typed_table("tf_series", ctx["tf_series"], spec)
+            pq.write_table(table, path)
+            record(path, "resim", table="tf_series", rows=table.num_rows)
+            model = {"equation": "prediction_i(t) = transform(sum_TF alpha_i,TF * (beta_TF,0 * X_TF(t) + "
+                                 "sum_s beta_TF,s * S_TF,s(t)))",
+                     "transform": rc["config"]["prediction_transform"],
+                     "transforms": {"clip": "max(0, x)", "none": "x", "softplus": "log(1 + exp(x))"},
+                     "alpha": "tables/edge_weights.parquet (mrna, tf, alpha)",
+                     "beta": "tables/regulator_weights.parquet (tf, component, source, beta)",
+                     "series": "resim/tf_series.parquet (tf, component, source, time, value); component null = "
+                               "the TF-level term X_TF (input1 protein row, else input3 mRNA, as source says)",
+                     "time_points": ctx["time_points"],
+                     "constraints": {"alpha": "sum over an mRNA's TFs = 1, 0 <= alpha <= 1",
+                                     "beta": "sum over a TF's components = 1, lower <= beta <= upper"}}
+            path = staging / "resim" / "model.json"
+            path.write_text(json.dumps(model, indent=2))
+            record(path, "resim")
+        else:
+            missing.append({"item": "resim", "reason": "input1 or input3 not available or changed since the run"})
+
+        git = rc.get("git") or {}
+        cfg_json = json.dumps(rc["config"], sort_keys=True, default=str).encode()
+        seeds = rc.get("seeds", {})
+        manifest = {
+            "bundle_schema": BUNDLE_SCHEMA,
+            "bundle_id": "tfopt-" + hashlib.sha256(cfg_json + rc["created_utc"].encode()).hexdigest()[:16],
+            "created_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "run_created_utc": rc["created_utc"],
+            "producer": {"tfopt_version": rc.get("tfopt_version", __version__), "git_commit": git.get("commit"),
+                         "git_branch": git.get("branch"), "git_dirty": git.get("dirty"),
+                         "repository": TFOPT_REPOSITORY, "doi": TFOPT_DOI, "bundle_writer_version": __version__},
+            "workflows": ["local"],
+            "model": {"model_id": "tfopt-local", "variant": rc["config"]["prediction_transform"],
+                      "description": "TF weights alpha (mRNA <- TF) and TF-component weights beta (TF-level term "
+                                     f"and phosphosites), fitted by {rc['config']['method']}"},
+            "config": rc["config"],
+            "config_sha256": hashlib.sha256(cfg_json).hexdigest(),
+            "parameter_order_sha256": hashlib.sha256("\n".join(ctx["param_labels"]).encode()).hexdigest(),
+            "seeds": {"start_seed": int(seeds.get("start_seed", rc["config"]["start_seed"])),
+                      "base_seed": int(rc["config"]["seed"]),
+                      "starts": [int(s) for s in seeds.get("multistart", [])]},
+            "selected_start": int(rc["selected_start"]),
+            "inputs": inputs,
+            "files": sorted(files, key=lambda f: f["path"]),
+            "missing": missing,
+            "skipped": skipped,
+            "warnings": warnings,
+        }
+        (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
+        staging.rename(out)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+    if zip:
+        zpath = out.with_name(out.name + ".zip")
+        with zipfile.ZipFile(zpath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for p in sorted(out.rglob("*")):
+                if p.is_file():
+                    zf.write(p, (Path(out.name) / p.relative_to(out)).as_posix())
+        return zpath
+    return out

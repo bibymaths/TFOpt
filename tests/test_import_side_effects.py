@@ -28,3 +28,15 @@ def test_main_creates_output_and_log_folders(tmp_path, monkeypatch):
     monkeypatch.setattr(constants, 'LOG_DIR', logs)
     constants.ensure_output_dirs()
     assert out.is_dir() and logs.is_dir()
+
+
+def test_no_configuration_is_read_at_import(tmp_path):
+    """KinOpt 0.11 parity: importing every module needs no config.toml; settings are read on first use only."""
+    missing = tmp_path / 'nowhere' / 'config.toml'
+    env = {**os.environ, 'TFOPT_CONFIG': str(missing), 'MPLBACKEND': 'Agg'}
+    code = ('from tests.check_imports import main; main()\n'
+            'import tfopt.local.config.constants as c\n'
+            'try:\n    c.OUT_DIR\nexcept FileNotFoundError:\n    print("lazy ok")\n')
+    run = subprocess.run([sys.executable, '-c', code], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert 'lazy ok' in run.stdout

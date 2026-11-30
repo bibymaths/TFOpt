@@ -218,7 +218,9 @@ def run_optimizer(x0,bounds,lin_cons,expression_matrix,regulators,tf_protein_mat
 
 def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_protein_matrix,psite_tensor,
                             n_reg,T_use,n_genes,beta_start_indices,num_psites,loss_type,run_optimizer_func=run_optimizer,
-                            cfg=None,polish=True):
+                            cfg=None,polish=True,progress=None):
+    """Multistart over cfg.n_starts starting points (see MultiStartConfig); ``progress(done, total, result)`` is
+    called after each start (not for the polish run)."""
     cfg=cfg or MultiStartConfig()
     args=(expression_matrix,regulators,tf_protein_matrix,psite_tensor,n_reg,T_use,n_genes,beta_start_indices,num_psites,loss_type)
     engine=_Engine(bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth,
@@ -234,12 +236,17 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
     payload = (bounds,lin_cons,args,cfg.method,cfg.maxiter,cfg.tol,cfg.feasibility_tol,cfg.allow_nonsmooth,
                cfg.prediction_transform)
 
-    def solve_all(values):
+    def solve_all(values, report=None):
         # Parallel worker processes (spawned, thread-limited) or sequential in this process; input order is kept.
         if parallel:
             from tfopt.local.opt.workers import solve_parallel
-            return solve_parallel(payload, values, cfg.n_jobs, cfg.threads_per_worker)
-        return [solve(v) for v in values]
+            return solve_parallel(payload, values, cfg.n_jobs, cfg.threads_per_worker, report)
+        out = []
+        for value in values:
+            out.append(solve(value))
+            if report is not None:
+                report(len(out), len(values), out[-1])
+        return out
     key=lambda res: _result_sort_key(res, cfg.acceptance_tol)
     from tfopt.optimality.kkt_diagnostics import kkt_report, summary_columns
 
@@ -250,7 +257,7 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
                 setattr(result, name, value)
 
     results=[]
-    for i,(value,result) in enumerate(zip(starts,solve_all(starts))):
+    for i,(value,result) in enumerate(zip(starts,solve_all(starts,progress))):
         result.start_id=i;result.start_x0=value;result.seed=cfg.seed+i
         kkt(result)
         result.accepted=_is_accepted(result, cfg.acceptance_tol)
@@ -263,4 +270,10 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
         kkt(candidate)
         candidate.accepted=_is_accepted(candidate, cfg.acceptance_tol)
         best=min((best,candidate),key=key)
+    if not getattr(best, 'accepted', False):
+        # As KinOpt 0.11.0 (select_start): say so, then the earlier ranking has selected the start.
+        import logging
+        logging.getLogger('tfopt').warning(
+            f'No start passed the acceptance rule (converged, residuals <= {cfg.acceptance_tol:g}, KKT conditions '
+            'passed); selecting by the objective among the feasible starts.')
     return best,results

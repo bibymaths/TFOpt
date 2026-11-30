@@ -8,7 +8,6 @@ import tomllib
 import numpy as np
 import pandas as pd
 
-DEFAULT_TIME_POINTS = [4, 8, 15, 30, 60, 120, 240, 480, 960]
 
 
 def analysis_config(conf=None):
@@ -62,7 +61,10 @@ def time_grid(frame, configured=None):
         columns = sorted(columns, key=lambda c: int(str(c)[1:]))
         if [int(str(c)[1:]) for c in columns] != list(range(1, len(columns) + 1)):
             raise ValueError('Ordinal time columns must be consecutive x1..xN')
-        points = np.asarray(DEFAULT_TIME_POINTS if configured is None else configured, dtype=float)
+        if configured is None:
+            raise ValueError('x1..xN time columns need the configured RNA time grid (time_points); '
+                             'TFOpt has no built-in time grid')
+        points = np.asarray(configured, dtype=float)
         if points.ndim != 1 or len(points) < len(columns):
             raise ValueError('Configured RNA grid is shorter than the workbook time series')
         points = points[:len(columns)]
@@ -162,7 +164,7 @@ def workbook_signals(input1, beta, observed, rna_times, input3=None, ms_time_poi
     input1 series are taken at the RNA times by actual time (processing.tfseries.align_to_rna). Missing vectors stay
     unavailable; without input1 nothing is reconstructed.
     """
-    from processing.tfseries import DEFAULT_MS_TIME_POINTS, align_to_rna
+    from tfopt.processing.tfseries import align_to_rna
     if input1 is None:
         return {}, {}
     raw = read_table(input1)
@@ -170,7 +172,10 @@ def workbook_signals(input1, beta, observed, rna_times, input3=None, ms_time_poi
     columns = [c for c in raw.columns if c not in ('GeneID', 'Psite')]
     if not columns:
         raise ValueError('input1 has no time-series columns')
-    ms = DEFAULT_MS_TIME_POINTS if ms_time_points is None else ms_time_points
+    if ms_time_points is None:
+        raise ValueError('input1 signals need the configured MS time grid (ms_time_points); '
+                         'TFOpt has no built-in time grid')
+    ms = ms_time_points
     if raw['GeneID'].isna().any() or raw['GeneID'].astype(str).str.strip().eq('').any():
         raise ValueError('input1 has a missing TF identifier')
     raw['GeneID'] = raw['GeneID'].astype(str).str.strip()

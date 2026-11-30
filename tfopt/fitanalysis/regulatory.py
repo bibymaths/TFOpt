@@ -1,6 +1,6 @@
 """TF-specific post-fit signal-flow analysis shared by dashboard and scripts.
 
-The original model is attributed to Minna Normann; subsequent implementation
+The original model is attributed to Philomina Lillie Normann; subsequent implementation
 and architectural improvements are attributed to Abhinav Mishra.
 """
 from dataclasses import dataclass

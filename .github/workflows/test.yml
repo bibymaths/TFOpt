@@ -1,0 +1,40 @@
+# Tests, import check, docs build and the toy run on every push to main and every pull request.
+# The job id `test` is the required status check of the main ruleset: do not rename it.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: latest
+          cache: true
+          environments: dev docs
+
+      - name: Import check
+        run: pixi run -e dev check-import
+
+      - name: Tests with coverage
+        run: pixi run -e dev test-cov
+
+      - name: Docs build
+        run: pixi run -e docs docs-build
+
+      - name: Toy run
+        run: TFOPT_CONFIG=notebooks/data/toy.toml pixi run tfopt-local

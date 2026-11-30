@@ -1,6 +1,6 @@
 """Differentiable transcription-factor model.
 
-Originally implemented by Minna Normann.
+Originally implemented by Philomina Lillie Normann.
 This version has been modified and optimized
 for consistency & speed in submodules by Abhinav Mishra.
 

@@ -1,0 +1,1 @@
+--8<-- "THIRD_PARTY.md"

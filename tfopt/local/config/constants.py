@@ -1,3 +1,10 @@
+"""Settings of a tfopt.local run, read from the configuration on first use (never at import).
+
+Every name below (``OUT_DIR``, ``INPUT1``, ``TIME_POINTS``, ...) is computed from ``config_loader.load("local",
+"tfopt")`` the first time it is accessed (PEP 562 module ``__getattr__``), so importing TFOpt needs no config.toml
+(as KinOpt 0.11). Library code takes explicit paths (``tfopt.api``); these names serve the ``tfopt-local`` command
+and its defaults. ``reload()`` forgets the cached values (for a new ``--conf``).
+"""
 from __future__ import annotations
 
 import argparse
@@ -7,18 +14,64 @@ import numpy as np
 from config_loader import load
 
 
-# ---- Config load ----
-_CFG = load("local", "tfopt")
-_PATHS = _CFG.get("_paths", {}) or {}
-PROJECT_ROOT = Path(_CFG["_root"])
 
 
-# ---- Directories ----
-DATA_DIR = PROJECT_ROOT / _PATHS.get("data_dir", "data")
-OUT_DIR = PROJECT_ROOT / _PATHS.get("results_dir", "results")
-LOG_DIR = PROJECT_ROOT / _PATHS.get("logs_dir", "results/logs")
-ODE_DATA_DIR = PROJECT_ROOT / _PATHS.get("ode_data_dir", "data/ode")
+_VALUES = None
+_NAMES = ('PROJECT_ROOT', 'DATA_DIR', 'OUT_DIR', 'LOG_DIR', 'ODE_DATA_DIR', 'INPUT1', 'INPUT3', 'INPUT4', 'OUT_FILE',
+          'TIME_POINTS', 'MS_TIME_POINTS', 'COPY_TO_ODE_DATA_DIR', 'START_SEED', 'PREDICTION_TRANSFORM',
+          'TF_PROTEIN_SOURCE', 'MS_ALIGNMENT', '_CFG', '_PATHS')
 
+
+def _required(cfg, key):
+    if key not in cfg:
+        raise ValueError(f"the configuration ({cfg.get('_root')}) must set [tfopt] {key}; TFOpt has no built-in "
+                         "time grid")
+    return cfg[key]
+
+
+def _compute():
+    cfg = load("local", "tfopt")
+    paths = cfg.get("_paths", {}) or {}
+    root = Path(cfg["_root"])
+    data, out = root / paths.get("data_dir", "data"), root / paths.get("results_dir", "results")
+    return {
+        '_CFG': cfg, '_PATHS': paths, 'PROJECT_ROOT': root, 'DATA_DIR': data, 'OUT_DIR': out,
+        'LOG_DIR': root / paths.get("logs_dir", "results/logs"),
+        'ODE_DATA_DIR': root / paths.get("ode_data_dir", "data/ode"),
+        'INPUT1': data / cfg.get("input1", "input1.csv"),
+        'INPUT3': data / cfg.get("input3", "input3.csv"),
+        'INPUT4': data / cfg.get("input4", "input4.csv"),
+        'OUT_FILE': out / cfg.get("out_file", "tfopt_results.xlsx"),
+        # RNA grid (input3 columns, fit times) and MS grid of input1's columns (T6c: matched by actual time).
+        'TIME_POINTS': np.asarray(_required(cfg, "time_points"), dtype=float),
+        'MS_TIME_POINTS': np.asarray(_required(cfg, "ms_time_points"), dtype=float),
+        # Copy the results workbook into ode_data_dir (never over an existing file); off unless asked for.
+        'COPY_TO_ODE_DATA_DIR': bool(cfg.get("copy_to_ode_data_dir", False)),
+        # Seed of the starting values (alpha, beta) drawn before the multistart (DECISIONS_T6 4).
+        'START_SEED': int(cfg.get("start_seed", 0)),
+        # Transform of the summed prediction, in the objective and in Estimated (I2, issue #10; KinOpt names).
+        'PREDICTION_TRANSFORM': str(cfg.get("prediction_transform", "clip")),
+        # T6: base series X_i of each TF and the MS -> RNA alignment (processing/tfseries.py).
+        'TF_PROTEIN_SOURCE': str(cfg.get("tf_protein_source", "protein_then_mrna")),
+        'MS_ALIGNMENT': str(cfg.get("ms_alignment", "by_time")),
+    }
+
+
+def __getattr__(name):
+    global _VALUES
+    if name in _NAMES:
+        if _VALUES is None:
+            _VALUES = _compute()
+        return _VALUES[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def reload():
+    """Forget the cached settings; the next access reads the configuration again."""
+    global _VALUES
+    _VALUES = None
+    for name in _NAMES:
+        globals().pop(name, None)
 
 
 def ensure_output_dirs():
@@ -32,36 +85,6 @@ def ensure_output_dirs():
         d.mkdir(parents=True, exist_ok=True)
 
 
-# ---- Inputs / outputs ----
-INPUT1 = DATA_DIR / _CFG.get("input1", "input1.csv")
-INPUT3 = DATA_DIR / _CFG.get("input3", "input3.csv")
-INPUT4 = DATA_DIR / _CFG.get("input4", "input4.csv")
-
-OUT_FILE = OUT_DIR / _CFG.get("out_file", "tfopt_results.xlsx")
-
-
-# ---- Time points ----
-TIME_POINTS = np.asarray(
-    _CFG.get("time_points", [4, 8, 15, 30, 60, 120, 240, 480, 960]),
-    dtype=float,
-)
-# MS grid of input1's columns (T6c): input1 series are taken at TIME_POINTS by actual time, never by position.
-MS_TIME_POINTS = np.asarray(
-    _CFG.get("ms_time_points", [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]),
-    dtype=float,
-)
-# Copy the results workbook into ode_data_dir (never over an existing file); off unless explicitly asked for
-COPY_TO_ODE_DATA_DIR = bool(_CFG.get("copy_to_ode_data_dir", False))
-# Seed of the starting values (alpha, beta) drawn before the multistart (DECISIONS_T6 4)
-START_SEED = int(_CFG.get("start_seed", 0))
-# T6: base series X_i of each TF ("protein_then_mrna" | "mrna" | "legacy_first_site") and MS->RNA alignment
-# ("by_time" | "legacy_position"). See processing/tfseries.py.
-# Transform of the summed prediction, in the objective and in Estimated (I2, issue #10; KinOpt 0.11 names)
-PREDICTION_TRANSFORM = str(_CFG.get("prediction_transform", "clip"))
-TF_PROTEIN_SOURCE = str(_CFG.get("tf_protein_source", "protein_then_mrna"))
-MS_ALIGNMENT = str(_CFG.get("ms_alignment", "by_time"))
-
-
 def parse_args(return_all=False):
     """
     tfopt.local CLI: bounds, loss and prediction transform.
@@ -72,18 +95,19 @@ def parse_args(return_all=False):
         description="TFOpt - JAXopt local mRNA-TF Optimization Problem."
     )
     parser.add_argument("--conf", help="Standalone TOML configuration path")
-    parser.add_argument("--lower_bound", type=float, default=float(_CFG.get("lower_bound", -4.0)))
-    parser.add_argument("--upper_bound", type=float, default=float(_CFG.get("upper_bound", 4.0)))
+    cfg = __getattr__("_CFG")
+    parser.add_argument("--lower_bound", type=float, default=float(cfg.get("lower_bound", -4.0)))
+    parser.add_argument("--upper_bound", type=float, default=float(cfg.get("upper_bound", 4.0)))
     parser.add_argument(
         "--loss_type",
         type=int,
         choices=[0, 1, 2, 3, 4, 5, 6],
-        default=int(_CFG.get("loss_type", 5)),
+        default=int(cfg.get("loss_type", 5)),
         help="0:MSE 1:MAE 2:softl1 3:cauchy 4:arctan 5:elastic-net 6:tikhonov",
     )
     parser.add_argument(
         "--prediction_transform",
-        default=PREDICTION_TRANSFORM,
+        default=__getattr__("PREDICTION_TRANSFORM"),
         help="Transform of the summed prediction in the objective and in Estimated: clip (default) | none | softplus",
     )
 

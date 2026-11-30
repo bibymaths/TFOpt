@@ -49,19 +49,33 @@ def _solve(x0):
     return result
 
 
+def _solve_indexed(item):
+    index, x0 = item
+    return index, _solve(x0)
+
+
 def resolve_jobs(n_jobs):
     """Worker count: -1 means all cores; otherwise at least 1."""
     n_jobs = int(n_jobs)
     return os.cpu_count() or 1 if n_jobs == -1 else max(1, n_jobs)
 
 
-def solve_parallel(payload, x0s, n_jobs, threads=1):
-    """Solve each starting point in a pool of ``n_jobs`` spawned workers; results keep the input order."""
+def solve_parallel(payload, x0s, n_jobs, threads=1, progress=None):
+    """Solve each starting point in a pool of ``n_jobs`` spawned workers; results keep the input order.
+
+    ``progress(done, total, result)`` is called in the parent each time a start finishes (in finishing order).
+    """
     ctx = mp.get_context('spawn')
+    x0s = list(x0s)
     with thread_limited_env(threads):
         pool = ctx.Pool(processes=min(resolve_jobs(n_jobs), len(x0s)), initializer=_init, initargs=(payload,))
     try:
-        return pool.map(_solve, list(x0s), chunksize=1)
+        out = [None] * len(x0s)
+        for done, (index, result) in enumerate(pool.imap_unordered(_solve_indexed, enumerate(x0s), chunksize=1), 1):
+            out[index] = result
+            if progress is not None:
+                progress(done, len(x0s), result)
+        return out
     finally:
         pool.close()
         pool.join()
