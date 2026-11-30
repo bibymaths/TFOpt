@@ -14,7 +14,7 @@ PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
 #: Agreed upper bounds: the next major version (jax/jaxlib < 0.13 as KinOpt).
 UPPER = {"numpy": "3", "pandas": "3", "scipy": "2", "scikit-learn": "2", "jax": "0.13", "jaxlib": "0.13",
          "jaxopt": "1", "matplotlib": "4", "seaborn": "1", "plotly": "8", "openpyxl": "4", "xlsxwriter": "4",
-         "networkx": "4"}
+         "networkx": "4", "pyarrow": "20"}
 
 
 def _requirements():
@@ -67,3 +67,30 @@ def test_distribution_layout_and_version():
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 assert node.module.split(".")[0] not in {"processing", "config", "scripts", "app"}, (path, node.module)
+
+
+def test_console_scripts_license_and_package_data():
+    scripts = PYPROJECT["project"]["scripts"]
+    assert scripts == {"tfopt": "tfopt.cli:main", "tfopt-local": "tfopt.local.__main__:main",
+                       "tfopt-app": "tfopt.app.__main__:main"}
+    assert PYPROJECT["project"]["license"] == "BSD-3-Clause" and PYPROJECT["project"]["license-files"] == ["LICENSE", "THIRD_PARTY.md"]
+    assert (ROOT / "LICENSE").read_text().startswith("BSD 3-Clause License")
+    assert "Copyright (c) 2025-2026, Philomina Lillie Normann and Abhinav Mishra" in (ROOT / "LICENSE").read_text()
+    data = PYPROJECT["tool"]["setuptools"]["package-data"]
+    assert data["tfopt.bundle"] == ["contract/*/*.json"] and list((ROOT / "tfopt/bundle/contract").glob("*/*.json"))
+    assert all(list((ROOT / "tfopt/app/static").glob(p.split("/")[1])) for p in data["tfopt.app"])
+
+
+def test_third_party_and_terms():
+    """THIRD_PARTY.md lists every runtime dependency and the phoskintime-vis notice; the terms of use exist; the
+    removed files stay removed."""
+    third = (ROOT / "THIRD_PARTY.md").read_text().lower()
+    names = {"numpy", "pandas", "scipy", "scikit-learn", "jax", "jaxlib", "jaxopt", "matplotlib", "seaborn",
+             "plotly", "openpyxl", "xlsxwriter", "networkx", "pyarrow"}
+    assert names == set(_requirements())
+    for name in names:
+        assert name in third, name
+    assert "copyright (c) 2026, biovisforge" in third and "tfopt/app/static/app.css" in third
+    assert (ROOT / "TERMS_OF_USE.md").read_text().startswith("# Terms of Use")
+    for removed in ("Dockerfile", ".dockerignore", "CONTRIBUTING.md"):
+        assert not (ROOT / removed).exists(), removed

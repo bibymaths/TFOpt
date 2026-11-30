@@ -7,9 +7,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tfopt"
-version = "0.1.0"
+version = "0.2.0"
 description = "Optimization-based estimation of transcription-factor contributions to mRNA time-series expression, with TF activity built from TF protein and phosphosite series."
 readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
 authors = [{ name = "Philomina Lillie Normann" }, { name = "Abhinav Mishra" }]
 requires-python = ">=3.12"
 dependencies = [
@@ -28,6 +30,7 @@ dependencies = [
     "openpyxl>=3.1.5,<4",
     "xlsxwriter>=3.2.9,<4",
     "networkx>=3.7,<4",
+    "pyarrow>=19.0.1,<20",
 ]
 keywords = ["transcription factor", "gene regulation", "time series", "constrained optimization", "systems biology"]
 classifiers = [
@@ -49,9 +52,14 @@ Issues = "https://github.com/bibymaths/TFOpt/issues"
 [project.scripts]
 tfopt = "tfopt.cli:main"
 tfopt-local = "tfopt.local.__main__:main"
+tfopt-app = "tfopt.app.__main__:main"
 
 [tool.setuptools]
 py-modules = ["config_loader"]
 
 [tool.setuptools.packages.find]
 include = ["tfopt", "tfopt.*"]
+
+[tool.setuptools.package-data]
+"tfopt.bundle" = ["contract/*/*.json"]
+"tfopt.app" = ["static/*.html", "static/*.js", "static/*.css"]

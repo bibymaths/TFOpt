@@ -1,0 +1,6 @@
+# Maintainer tooling stays in the repository only.
+prune tools
+# Run outputs, diagnostics and caches are never packaged.
+prune results_*
+prune diagnostics_t6
+prune notebooks/outputs
