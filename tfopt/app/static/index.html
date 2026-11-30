@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>TFOpt app</title>
+  <link rel="stylesheet" href="/static/app.css?token=__TOKEN__">
+  <script src="/static/app.js?token=__TOKEN__" defer></script>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <span class="brand">TFOpt <span class="ver">__TFOPT_VERSION__</span></span>
+    <span class="hint">guided run</span>
+    <div class="right"><span id="run-chip"></span><button id="theme" type="button" title="Light or dark">Theme</button></div>
+  </header>
+  <nav class="side" aria-label="Steps">
+    <ol id="steps">
+      <li><button type="button" data-step="inputs"><span class="num">1</span>Inputs</button></li>
+      <li><button type="button" data-step="validation"><span class="num">2</span>Validation</button></li>
+      <li><button type="button" data-step="configuration"><span class="num">3</span>Configuration</button></li>
+      <li><button type="button" data-step="run"><span class="num">4</span>Run</button></li>
+      <li><button type="button" data-step="results"><span class="num">5</span>Results</button></li>
+    </ol>
+    <div class="workdir">Working folder<br><code id="workdir"></code></div>
+  </nav>
+  <main id="main">
+
+    <section data-panel="inputs">
+      <h1>1. Inputs</h1>
+      <p class="lead">Choose the three CSV files, and optionally a <code>config.toml</code> for the settings. They are
+        copied into the working folder (<code>inputs/</code>); nothing is read or written outside it.</p>
+      <div class="actions"><button type="button" id="example">Use the example</button>
+        <span class="hint">A small synthetic project (<code>tfopt example</code>): random values, for trying the app.</span></div>
+      <div class="inputs spaced-top">
+        <div class="card drop" id="drop-input1">
+          <h2>input1: TF protein and sites</h2>
+          <span class="hint">Columns <code>GeneID, Psite, x1 …</code> on the MS grid: one row per TF protein (empty
+            Psite) or phosphosite (<code>S_</code>, <code>T_</code>, <code>Y_</code>).</span>
+          <input type="file" accept=".csv,text/csv" data-role="input1" aria-label="input1 CSV">
+          <span class="hint" data-status="input1"></span>
+        </div>
+        <div class="card drop" id="drop-input3">
+          <h2>input3: mRNA</h2>
+          <span class="hint">Columns <code>GeneID, x1 …</code> on the RNA grid: the target genes, and the mRNA of a
+            TF without a protein row.</span>
+          <input type="file" accept=".csv,text/csv" data-role="input3" aria-label="input3 CSV">
+          <span class="hint" data-status="input3"></span>
+        </div>
+        <div class="card drop" id="drop-input4">
+          <h2>input4: regulation</h2>
+          <span class="hint">Columns <code>Source, Target</code>: one row per TF → target mRNA edge.</span>
+          <input type="file" accept=".csv,text/csv" data-role="input4" aria-label="input4 CSV">
+          <span class="hint" data-status="input4"></span>
+        </div>
+        <div class="card drop" id="drop-config">
+          <h2>config.toml (optional)</h2>
+          <span class="hint">Settings and time grids, read as <code>tfopt run --config</code> reads them; its paths
+            are ignored.</span>
+          <input type="file" accept=".toml" data-role="config" aria-label="config.toml">
+          <span class="hint" data-status="config"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Time grids (minutes) <span class="req" title="required">*</span></h2>
+        <p class="hint">TFOpt has no built-in time grid: give the time of each data column, comma-separated, or load
+          them from a <code>config.toml</code> or the example.</p>
+        <div class="grid-grids" id="grids"></div>
+      </div>
+      <div id="inputs-msg"></div>
+      <div class="actions"><button class="primary" type="button" id="to-validation" disabled>Check the inputs</button></div>
+    </section>
+
+    <section data-panel="validation" hidden>
+      <h1>2. Validation</h1>
+      <p class="lead">The same checks <code>tfopt validate</code> runs: columns, time grids, values, duplicates, TFs
+        without a series and targets a run would drop.</p>
+      <div class="card"><h2>Coverage</h2><div class="stats" id="coverage"></div></div>
+      <div class="card"><h2>Checks</h2><div id="checks"></div></div>
+      <div class="card" id="skipped-card" hidden><h2>Dropped by a run</h2><div id="skipped"></div></div>
+      <div id="validation-msg"></div>
+      <div class="actions"><button type="button" data-goto="inputs">Back</button>
+        <button class="primary" type="button" id="to-configuration" disabled>Configure the run</button></div>
+    </section>
+
+    <section data-panel="configuration" hidden>
+      <h1>3. Configuration</h1>
+      <p class="lead">Defaults are those of <code>tfopt.api.RunConfig</code>, replaced by the settings of an uploaded
+        <code>config.toml</code> or of the example. The run writes its results and its run bundle to
+        <code>runs/&lt;run id&gt;/</code> in the working folder.</p>
+      <div class="card">
+        <h2>Main settings</h2>
+        <div class="grid-settings" id="basic"></div>
+        <details class="advanced"><summary>Advanced options</summary><div class="grid-settings" id="advanced"></div></details>
+      </div>
+      <div id="config-msg"></div>
+      <div class="actions"><button type="button" data-goto="validation">Back</button>
+        <button type="button" id="reset">Reset</button>
+        <button class="primary" type="button" id="start">Start the run</button></div>
+    </section>
+
+    <section data-panel="run" hidden>
+      <h1>4. Run</h1>
+      <p class="lead" id="run-lead">No run yet.</p>
+      <div class="card">
+        <div class="row"><span class="badge" id="run-state"></span><span id="run-progress-text"></span>
+          <span class="hint" id="run-best"></span></div>
+        <div class="progress spaced"><div id="run-bar"></div></div>
+        <div class="actions"><button type="button" id="cancel" disabled>Cancel the run</button>
+          <button class="primary" type="button" id="to-results" disabled>See the results</button></div>
+      </div>
+      <div id="run-msg"></div>
+      <div class="card"><h2>Log</h2><pre class="log" id="log"></pre></div>
+    </section>
+
+    <section data-panel="results" hidden>
+      <h1>5. Results</h1>
+      <p class="lead" id="results-lead"></p>
+      <div class="card"><h2>Objective</h2><div class="stats" id="summary"></div>
+        <div class="actions" id="download-row" hidden><a id="download" href="#" class="badge ok" download>Download the run bundle</a></div>
+        <p class="hint" id="bundle-hint"></p></div>
+      <div class="card"><h2>Tables</h2><div class="tabs" id="tabs" role="tablist"></div><div id="table"></div></div>
+    </section>
+
+  </main>
+</div>
+</body>
+</html>

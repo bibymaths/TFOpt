@@ -247,6 +247,10 @@ def _validate(args) -> int:
 
 def main(argv=None) -> int:
     """Entry point of the ``tfopt`` command; returns the exit status."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ['app']:  # pass every option through to tfopt-app (argparse REMAINDER drops leading options)
+        from tfopt.app.__main__ import main as app_main
+        return app_main(argv[1:])
     args = build_parser().parse_args(argv)
     return {'run': _run, 'validate': _validate, 'bundle': _bundle, 'readout': _readout, 'figures': _figures,
             'network': _network, 'similarity': _similarity, 'diagram': _diagram, 'example': _example,
