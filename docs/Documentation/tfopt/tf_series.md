@@ -84,3 +84,25 @@ workbook can be reproduced.
 With `TFOPT_T6_DATA` pointing at the shipped data, the file also checks that `legacy_first_site` together with
 `legacy_position` reproduces the shipped `Estimated` sheet to 1e‑12, and that a rebuild from the shipped inputs works.
 The sha256 of each file is checked first.
+
+## Adopted result (DECISIONS_T6)
+
+The fixed run (`tf_protein_source = "protein_then_mrna"`, `ms_alignment = "by_time"`) is adopted as TFOpt's corrected
+result. All three runs below used the same settings:
+* inputs: the shipped input1/input3/input4;
+* solver: `scipy-slsqp`, tol 1e-10;
+* multistart: 64 starts, jitter 0.10, seed 123, start_seed 0;
+* model: loss_type 5, β bounds ±4.
+
+| run | X_i source | alignment | accepted starts | objective | R² |
+|---|---|---|---|---|---|
+| control | first phosphosite (`legacy_first_site`, the shipped behaviour) | `legacy_position` | 61/64 | 0.008672 | 0.5546 |
+| decomposition | first phosphosite | `by_time` | 59/64 | 0.008674 | 0.5543 |
+| **fixed (adopted)** | **protein row, else mRNA** | **`by_time`** | **64/64** | **0.008838** | **0.5535** |
+
+When the "protein" term uses the actual protein row instead of the first phosphosite, the objective rises by 1.9 %
+(0.008672 → 0.008838) and R² changes from 0.5546 to 0.5535. Of the change in objective, 98.4 % comes from the
+protein-row fix (T6) and 1.6 % from the time alignment (T6c).
+
+The shipped workbook is not the reference. Its α sum to < 1 for 9 of 16 targets, because of a padded-slot leak in the
+legacy code, so the reference is the control run.
