@@ -63,8 +63,10 @@ def main():
 
     # STEP 4: Run the optimization.
     settings = load("local", "tfopt")
-    cfg = MultiStartConfig(**{**{key: settings[key] for key in MultiStartConfig.__dataclass_fields__ if key in settings},
-                              "prediction_transform": transform})
+    from tfopt.local.opt.optrun import multistart_config
+    cfg = multistart_config(settings, prediction_transform=transform)
+    logger.info(f"[Multistart] method={cfg.method} n_starts={cfg.n_starts} jitter={cfg.jitter_frac} seed={cfg.seed} "
+                f"start_seed={START_SEED} n_jobs={cfg.n_jobs} threads_per_worker={cfg.threads_per_worker}")
 
     result, all_results = run_optimizer_multistart(
         x0, bounds, lin_cons,
@@ -152,7 +154,9 @@ def main():
                                 loss_type if loss_type < 5 else 0, prediction_transform=transform))
     diagnostics = {"data_fitting_loss": data_loss, "regularization_loss": result.fun-data_loss,
                    "constraint_penalty": 0., "total_penalized_objective": result.penalized_fun,
-                   "start_seed": START_SEED, "prediction_transform": transform, "success": result.success, "accepted": getattr(result, "accepted", None),
+                   "start_seed": START_SEED, "prediction_transform": transform, "n_starts": cfg.n_starts,
+                   "jitter_frac": cfg.jitter_frac, "seed": cfg.seed, "n_jobs": cfg.n_jobs,
+                   "threads_per_worker": cfg.threads_per_worker, "success": result.success, "accepted": getattr(result, "accepted", None),
                    "message": result.message,
                    "constraint_violation": result.constr_violation, "method": result.method, **metrics}
     from tfopt.local.optcon.feasibility import ParameterGeometry

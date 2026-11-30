@@ -27,8 +27,17 @@ lower_bound = -4.0
 upper_bound = 4.0
 loss_type = 5
 [tfopt.modes.local]
-method = "projected-gradient"
-n_starts = 4
+# scipy-slsqp (default, as KinOpt): SciPy SLSQP with exact equality constraints and bounds and analytic JAX gradients.
+# The JAXopt methods (projected-gradient | lbfgsb | non-negative | unconstrained) are approximate for this problem:
+# it is ill-conditioned (condition number about 6.5e5 on the feasible directions) and they do not converge at tol 1e-7.
+method = "scipy-slsqp"
+# Multistart (as KinOpt): 64 starts; jitter of the starting values as a fraction of each bound's span
+n_starts = 64
+jitter_scale = 0.10
 seed = 123
-maxiter = 1000
-tol = 1e-7
+# SLSQP: ftol and iteration cap (KinOpt SLSQP_MAXITER)
+maxiter = 20000
+tol = 1e-10
+# Parallel starts: worker processes (-1 = all cores) and threads per worker (XLA/OpenMP/BLAS)
+n_jobs = -1
+threads_per_worker = 1
