@@ -4,7 +4,6 @@ import re
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
-from tfopt.local.config.constants import LOG_DIR
 from tfopt.local.utils.iodata import format_duration
 
 # Color mapping for console output
@@ -51,11 +50,14 @@ def setup_logger(
         name="tfopt",
         log_file=None,
         level=logging.DEBUG,
-        log_dir=LOG_DIR,
+        log_dir=None,
         rotate=True,
         max_bytes=2 * 1024 * 1024,
         backup_count=5
 ):
+    if log_dir is None:
+        from tfopt.local.config import constants
+        log_dir = constants.LOG_DIR
     if not os.path.exists(log_dir):
         os.makedirs(log_dir)
 
@@ -87,3 +89,24 @@ def setup_logger(
     logger.addHandler(stream_handler)
 
     return logger
+
+
+class LazyLogger:
+    """Logger set up on first use, so that importing a module creates no log folder or file (I3).
+
+    Forwards every attribute to ``setup_logger(**kwargs)``, called once per instance. A logger that already has
+    handlers (set up by another module) is reused instead of being set up again.
+    """
+
+    def __init__(self, **kwargs):
+        self._kwargs = kwargs
+        self._logger = None
+
+    def _get(self):
+        if self._logger is None:
+            existing = logging.getLogger(self._kwargs.get("name", "tfopt"))
+            self._logger = existing if existing.handlers else setup_logger(**self._kwargs)
+        return self._logger
+
+    def __getattr__(self, item):
+        return getattr(self._get(), item)

@@ -19,8 +19,17 @@ OUT_DIR = PROJECT_ROOT / _PATHS.get("results_dir", "results")
 LOG_DIR = PROJECT_ROOT / _PATHS.get("logs_dir", "results/logs")
 ODE_DATA_DIR = PROJECT_ROOT / _PATHS.get("ode_data_dir", "data/ode")
 
-for d in (DATA_DIR, OUT_DIR, LOG_DIR, ODE_DATA_DIR):
-    d.mkdir(parents=True, exist_ok=True)
+
+
+def ensure_output_dirs():
+    """Create the results and log folders. Called when a run starts, never on import (I3; as KinOpt 0bffd08).
+
+    The data folder is only read, and the ODE folder is created only when the workbook copy is requested
+    (``export_to_ode_data_dir``).
+    """
+    from tfopt.local.config import constants  # module attributes, so tests and callers may redirect them
+    for d in (constants.OUT_DIR, constants.LOG_DIR):
+        d.mkdir(parents=True, exist_ok=True)
 
 
 # ---- Inputs / outputs ----

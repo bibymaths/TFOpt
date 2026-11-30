@@ -10,8 +10,6 @@ import matplotlib
 
 matplotlib.use('Agg')
 
-if not os.path.exists(OUT_DIR):
-    os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_points, regulators, tf_protein_matrix,
@@ -30,6 +28,7 @@ def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_po
         num_targets (int): Number of target genes to plot.
         save_path (str): Directory to save the plots.
     """
+    os.makedirs(save_path, exist_ok=True)  # created on use, not on import (I3)
     T = len(time_points)
     time_vals_expr = np.array([4, 8, 15, 30, 60, 120, 240, 480, 960])
     time_vals_tf = np.array([4, 8, 16, 30, 60, 120, 240, 480, 960])
@@ -277,6 +276,7 @@ def plot_multistart_summary_runtime_overlay(
 
     if out_path is not None:
         out_path = Path(out_path)
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
         fig.savefig(out_path, dpi=300, bbox_inches="tight")
 
     return fig, ax, df

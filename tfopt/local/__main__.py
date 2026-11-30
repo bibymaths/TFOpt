@@ -5,7 +5,7 @@ import json
 import numpy as np
 from tfopt.local.config.constants import parse_args, OUT_DIR, OUT_FILE, ODE_DATA_DIR, START_SEED, \
     COPY_TO_ODE_DATA_DIR
-from tfopt.local.config.logconf import setup_logger
+from tfopt.local.config.logconf import LazyLogger
 from tfopt.local.utils.iodata import organize_output_files, create_report
 from tfopt.local.exporter.plotout import plot_estimated_vs_observed, plot_multistart_summary_runtime_overlay
 from tfopt.local.exporter.sheetutils import save_results_to_excel, export_multistart_results, export_to_ode_data_dir, \
@@ -17,17 +17,18 @@ from tfopt.local.utils.params import get_optimization_parameters, postprocess_re
 from tfopt.fitanalysis.helper import Plotter
 from tfopt.local.exporter import latexit
 
-logger = setup_logger()
+logger = LazyLogger()
 
 
 def main():
     """
     Main function to run the mRNA-TF optimization problem using gradient based optimizer.
     """
-    logger.info("[Local Optimization] mRNA-TF Optimization Problem Started")
-
-    # STEP 0: Parse command line arguments.
+    # STEP 0: Parse command line arguments (--help exits before any folder is created).
     lb, ub, loss_type = parse_args()
+    from tfopt.local.config.constants import ensure_output_dirs
+    ensure_output_dirs()  # folders are created when a run starts, not on import
+    logger.info("[Local Optimization] mRNA-TF Optimization Problem Started")
 
     # STEP 1: Load and filter the data.
     gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map, \
