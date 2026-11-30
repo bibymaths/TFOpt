@@ -251,3 +251,27 @@ def test_legacy_position_alignment_warns(tmp_path, series_log):
     build_tf_series(pd.read_csv(d / 'input1.csv'), pd.read_csv(d / 'input3.csv'), ms_time_points=MS_TIMES,
                     rna_time_points=RNA_TIMES, alignment='legacy_position')
     assert any('15' in m and '16' in m for m in series_log)
+
+
+# ---- I4: no silent fallbacks ----------------------------------------------------------------------------------------
+
+def test_missing_base_series_raises_instead_of_zero_fill():
+    from tfopt.local.optcon.construct import build_fixed_arrays
+    expr = np.ones((1, 9))
+    with pytest.raises(ValueError, match='TFX'):
+        build_fixed_arrays(['G1'], expr, ['TFX'], {}, {'TFX': []}, {'TFX': []}, {'G1': ['TFX']})
+
+
+def test_dropped_target_is_logged(tmp_path, series_log):
+    from tfopt.local.optcon.filter import load_and_filter_data
+    d = _layout(tmp_path)
+    input3 = pd.read_csv(d / 'input3.csv')
+    input3.loc[len(input3)] = ['G2', *np.ones(9)]
+    input3.to_csv(d / 'input3.csv', index=False)
+    input4 = pd.read_csv(d / 'input4.csv')
+    input4.loc[len(input4)] = ['TFE', 'G2']                                   # G2's only TF has no series
+    input4.to_csv(d / 'input4.csv', index=False)
+    genes = load_and_filter_data(input1=d / 'input1.csv', input3=d / 'input3.csv', input4=d / 'input4.csv',
+                                 ms_time_points=TOY_TIMES, rna_time_points=TOY_TIMES)[0]
+    assert genes == ['G1']
+    assert any('G2' in m and 'no regulator' in m for m in series_log)

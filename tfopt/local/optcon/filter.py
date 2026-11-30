@@ -35,6 +35,13 @@ def load_and_filter_data(*, input1=None, input3=None, input4=None, source=None, 
 
     # Filter genes: only keep those with at least one regulator.
     filtered_indices = [i for i, gene in enumerate(gene_ids) if any(tf in tf_ids for tf in reg_map.get(gene, []))]
+    # Targets with edges but no regulator that has a series are dropped, and logged (I4).
+    import logging
+    kept = {gene_ids[i] for i in filtered_indices}
+    for gene in gene_ids:
+        if gene not in kept and reg_map.get(gene):
+            logging.getLogger('tfopt.series').warning(
+                'Target %s excluded: no regulator with a series (TFs %s)', gene, ', '.join(reg_map[gene]))
     if len(filtered_indices) == 0:
         raise ValueError("No genes with regulators found. Exiting.")
     gene_ids = [gene_ids[i] for i in filtered_indices]
