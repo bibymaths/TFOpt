@@ -39,6 +39,7 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Fix audit findings: packaging, docs, changelog, CLI, logconf notes
 - Fix feasible fit ranking and verify original-space convergence
 - Fix T6/T6c: TF base series from the protein row, aligned by actual time
+- An installed package fails on a run because the loader read the clone's config.toml
 
 ### Changed
 
@@ -114,6 +115,7 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Tested on server for SLSQP - 100 iterations - 30 minutes
 - Test that Σα and Σβ are exact after optimisation (residual ≤ 1e-10)
 - CODEOWNERS must name the maintainer @bibymaths; credit contributors in the metadata
+- The docs nav includes Third-party licences and Terms of use
 
 ### Build and maintenance
 
@@ -121,4 +123,5 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Add non-psite time series to K_array and clean up commented code in construct.py; adjust docstring formatting in filter.py
 - Format YAML and Python files: standardize spacing and remove unnecessary newlines for improved readability
 - Release tooling for 0.2.0, as KinOpt: workflows, check-release, metadata, notes
+- **release:** Changelog for 0.2.0
 
