@@ -17,6 +17,14 @@ authors:
     given-names: Abhinav
     orcid: "https://orcid.org/0009-0005-3179-7408"
 version: "0.2.0"
+doi: "10.5281/zenodo.24690567"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24690567"
+    description: "TFOpt (all versions)"
+  - type: doi
+    value: "10.5281/zenodo.24690568"
+    description: "TFOpt 0.2.0"
 license: BSD-3-Clause
 repository-code: "https://github.com/bibymaths/TFOpt"
 url: "https://bibymaths.github.io/TFOpt/"
