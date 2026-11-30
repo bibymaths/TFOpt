@@ -79,8 +79,6 @@ def load_tf_protein_data(filename=None, *, expression_file=None, source=None, ms
     """
     from tfopt.processing.cleanup import validate_timeseries
     from tfopt.processing.tfseries import build_tf_series
-    TIME_POINTS, MS_TIME_POINTS = _constants.TIME_POINTS, _constants.MS_TIME_POINTS
-    TF_PROTEIN_SOURCE, MS_ALIGNMENT = _constants.TF_PROTEIN_SOURCE, _constants.MS_ALIGNMENT
     expr = pd.read_csv(_constants.INPUT3 if expression_file is None else expression_file)
     validate_timeseries(expr, ["GeneID"])
     df = pd.read_csv(_constants.INPUT1 if filename is None else filename)
@@ -90,10 +88,12 @@ def load_tf_protein_data(filename=None, *, expression_file=None, source=None, ms
     # df = min_max_normalize(df)
     series = build_tf_series(
         df, expr,
-        source=TF_PROTEIN_SOURCE if source is None else source,
-        ms_time_points=MS_TIME_POINTS if ms_time_points is None else ms_time_points,
-        rna_time_points=TIME_POINTS if rna_time_points is None else rna_time_points,
-        alignment=MS_ALIGNMENT if alignment is None else alignment,
+        # Each configured value is read only when the caller did not pass it (an installed package has no
+        # config.toml to fall back on; tfopt.api passes every setting).
+        source=_constants.TF_PROTEIN_SOURCE if source is None else source,
+        ms_time_points=_constants.MS_TIME_POINTS if ms_time_points is None else ms_time_points,
+        rna_time_points=_constants.TIME_POINTS if rna_time_points is None else rna_time_points,
+        alignment=_constants.MS_ALIGNMENT if alignment is None else alignment,
     )
     if return_series:
         return series

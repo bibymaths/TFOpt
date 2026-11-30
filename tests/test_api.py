@@ -173,3 +173,20 @@ def test_absorbed_script_commands(tmp_path):
         assert d.returncode == 0 and (tmp_path / 'diag/tfopt_diagram.svg').exists()
     else:   # optional viz extras missing: a clear error, no traceback
         assert d.returncode == 1 and ('Graphviz' in d.stderr or 'pydot' in d.stderr) and 'Traceback' not in d.stderr
+
+
+def test_run_needs_no_discoverable_config(tmp_path):
+    """An installed package has no clone config.toml: with every setting given (RunConfig / --config), nothing may
+    fall back to the configured defaults (found by the clean-install smoke test)."""
+    env = {'TFOPT_CONFIG': str(tmp_path / 'missing' / 'config.toml'), 'PYTHONPATH': str(ROOT)}
+    assert _tfopt('example', tmp_path / 'ex', '--n-starts', '2', env=env).returncode == 0
+    run = _tfopt('run', '--config', tmp_path / 'ex/config.toml', '--no-plots', env=env, cwd=tmp_path)
+    assert run.returncode == 0, run.stderr[-3000:]
+    check = _tfopt('bundle', '--check', tmp_path / 'ex/results/results.tfopt.zip', env=env, cwd=tmp_path)
+    assert check.returncode == 0 and ': ok' in check.stdout, check.stdout + check.stderr
+    code = ('from tfopt import api; c = api.load_config(r"%s", n_starts=1, plots=False, report=False, bundle=False,'
+            ' results_dir=r"%s"); r = api.run(c, quiet=True); print("ok", r.success)'
+            % (tmp_path / 'ex/config.toml', tmp_path / 'lib'))
+    lib = subprocess.run([sys.executable, '-c', code], cwd=tmp_path, capture_output=True, text=True,
+                         env={**os.environ, 'PYTHONPATH': str(ROOT), 'MPLBACKEND': 'Agg', **env})
+    assert lib.returncode == 0 and 'ok True' in lib.stdout, lib.stderr[-3000:]
