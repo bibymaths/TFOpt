@@ -32,8 +32,6 @@ log = logging.getLogger('tfopt.series')
 
 SOURCES = ('protein_then_mrna', 'mrna', 'legacy_first_site')
 ALIGNMENTS = ('by_time', 'legacy_position')
-DEFAULT_MS_TIME_POINTS = [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]
-DEFAULT_RNA_TIME_POINTS = [4.0, 8.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]
 SITE_PREFIXES = ('S_', 'T_', 'Y_')
 
 
@@ -100,8 +98,10 @@ def build_tf_series(input1, input3, *, source='protein_then_mrna', ms_time_point
         raise ValueError(f'Unknown tf_protein_source {source!r}; use one of {SOURCES}')
     if alignment not in ALIGNMENTS:
         raise ValueError(f'Unknown ms_alignment {alignment!r}; use one of {ALIGNMENTS}')
-    ms = list(DEFAULT_MS_TIME_POINTS if ms_time_points is None else ms_time_points)
-    rna = list(DEFAULT_RNA_TIME_POINTS if rna_time_points is None else rna_time_points)
+    if ms_time_points is None or rna_time_points is None:
+        raise ValueError('ms_time_points and rna_time_points are required (from the configuration); '
+                         'TFOpt has no built-in time grid')
+    ms, rna = list(ms_time_points), list(rna_time_points)
     pairing = ms_rna_pairing(ms, rna) if len(ms) >= len(rna) else []
     if alignment == 'legacy_position':
         for p in pairing:

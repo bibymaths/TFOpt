@@ -143,15 +143,10 @@ def _bundle(args) -> int:
 
 def _validate(args) -> int:
     from tfopt import api
-    kw = {}
-    if None in (args.input1, args.input3, args.input4):
-        config = api.load_config(args.config)
-        inputs = [args.input1 or config.input1, args.input3 or config.input3, args.input4 or config.input4]
-        kw = dict(ms_time_points=config.ms_time_points, time_points=config.time_points,
-                  tf_protein_source=config.tf_protein_source, ms_alignment=config.ms_alignment)
-    else:
-        inputs = [args.input1, args.input3, args.input4]
-    report = api.validate_inputs(*inputs, **kw)
+    config = api.load_config(args.config)  # the time grids and series settings come from the configuration
+    inputs = [args.input1 or config.input1, args.input3 or config.input3, args.input4 or config.input4]
+    report = api.validate_inputs(*inputs, ms_time_points=config.ms_time_points, time_points=config.time_points,
+                                 tf_protein_source=config.tf_protein_source, ms_alignment=config.ms_alignment)
     for row in report.checks.itertuples():
         print(f'[{row.status:7s}] {row.check}' + (f' ({row.count})' if row.count else '')
               + (f': {row.detail}' if row.detail else ''))

@@ -29,14 +29,17 @@ class Run:
     config: dict
 
 
-def load_run(results_dir, out_file='tfopt_results.xlsx') -> Run:
-    """Read a results folder (workbook and run_config.json; RNA grid from the run, else the default grid)."""
-    from tfopt.api import DEFAULT_TIME_POINTS, _find
+def load_run(results_dir, out_file='tfopt_results.xlsx', time_points=None) -> Run:
+    """Read a results folder (workbook and run_config.json). The RNA grid is the one the run recorded in
+    run_config.json, else ``time_points`` (required then: TFOpt has no built-in grid)."""
+    from tfopt.api import _find
     from tfopt.fitanalysis.workbook import load_workbook
     results_dir = Path(results_dir)
     rc = results_dir / 'run_config.json'
     config = json.loads(rc.read_text()).get('config', {}) if rc.exists() else {}
-    times = config.get('time_points', DEFAULT_TIME_POINTS)
+    times = config.get('time_points', time_points)
+    if times is None:
+        raise ValueError(f'{results_dir} has no run_config.json with time_points; pass time_points')
     workbook = load_workbook(_find(results_dir, config.get('out_file', out_file)), times)
     return Run(results_dir, workbook, workbook.observed.reset_index(), workbook.estimated.reset_index(),
                list(times), config)

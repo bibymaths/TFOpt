@@ -20,7 +20,7 @@ def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_po
         predictions (np.ndarray): Predicted expression levels.
         expression_matrix (np.ndarray): Observed expression levels.
         gene_ids (list): List of gene identifiers.
-        time_points (np.ndarray): Time points for the experiments.
+        time_points (np.ndarray): The configured RNA time grid in minutes (the plot's x values).
         regulators (np.ndarray): Matrix of regulators for each gene.
         tf_protein_matrix (np.ndarray): Matrix of TF protein levels.
         tf_ids (list): List of TF identifiers.
@@ -31,10 +31,11 @@ def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_po
         from tfopt.local.config import constants
         save_path = constants.OUT_DIR
     os.makedirs(save_path, exist_ok=True)  # created on use, not on import (I3)
-    T = len(time_points)
-    time_vals_expr = np.array([4, 8, 15, 30, 60, 120, 240, 480, 960])
-    time_vals_tf = np.array([4, 8, 16, 30, 60, 120, 240, 480, 960])
-    combined_ticks = np.unique(np.concatenate((time_vals_expr, time_vals_tf)))
+    # The configured RNA grid (minutes): the targets and, after time alignment (T6c), the TF series share it.
+    time_vals_expr = np.asarray(time_points, dtype=float)
+    T = len(time_vals_expr)
+    time_vals_tf = time_vals_expr
+    combined_ticks = time_vals_expr
     num_targets = min(num_targets, predictions.shape[0])
 
     for i in range(num_targets):
@@ -56,8 +57,8 @@ def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_po
         ax.set_title(f"mRNA: {gene_ids[i]}")
         ax.set_xlabel("Time (minutes)")
         ax.set_ylabel("Fold Changes")
-        ax.set_xticks(combined_ticks[4:])
-        ax.set_xticklabels(combined_ticks[4:])
+        ax.set_xticks(combined_ticks[3:])
+        ax.set_xticklabels(combined_ticks[3:])
         ax.grid(True, alpha=0.3)
 
         # --- First 5 time points plot ---

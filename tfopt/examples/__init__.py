@@ -42,8 +42,14 @@ tol = 1e-10
 n_jobs = 1
 """
 
-MS_TIME_POINTS = [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]
-RNA_TIME_POINTS = [4.0, 8.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]
+
+
+def example_grids():
+    """(ms_time_points, time_points) of the example project: read from its config.toml text (one source)."""
+    import tomllib
+    tf = tomllib.loads(_CONFIG.format(n_starts=1))['tfopt']
+    return [float(t) for t in tf['ms_time_points']], [float(t) for t in tf['time_points']]
+
 #: input1 rows (GeneID, Psite); Psite None is a protein row. TFD has no row and no mRNA.
 _INPUT1_ROWS = [("TFA", None), ("TFA", "S_10"), ("TFA", "T_20"), ("TFB", None), ("TFC", "S_5"), ("TFC", "Y_7")]
 #: True β per TF: TF-level term first (protein row, or mRNA for TFC), then its sites in input1 order.
@@ -67,6 +73,7 @@ def example_tables():
     import pandas as pd
     from tfopt.processing.tfseries import align_to_rna
     rng = np.random.default_rng(_SEED)
+    MS_TIME_POINTS, RNA_TIME_POINTS = example_grids()
     ms_cols = [f"x{i}" for i in range(1, len(MS_TIME_POINTS) + 1)]
     rna_cols = [f"x{i}" for i in range(1, len(RNA_TIME_POINTS) + 1)]
     values = {(g, p): rng.uniform(0.5, 2.0, size=len(ms_cols)) for g, p in _INPUT1_ROWS}

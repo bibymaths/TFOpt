@@ -47,7 +47,7 @@ def main():
                                  help='Read existing files only; does not run optimization or modify configuration')
         st.header('Analysis parameters')
         time_text = st.text_input('RNA times (minutes; xN columns use this order)',
-                                 ', '.join(map(str, cfg.get('time_points', [4,8,15,30,60,120,240,480,960]))))
+                                 ', '.join(map(str, cfg['time_points'])))
         lower = st.number_input('Configured beta lower bound', value=float(cfg.get('lower_bound',-4.)))
         upper = st.number_input('Configured beta upper bound', value=float(cfg.get('upper_bound',4.)))
         tolerance = st.number_input('Bound-pressure tolerance', value=1e-6, min_value=0., format='%.2e')

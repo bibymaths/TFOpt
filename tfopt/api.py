@@ -19,7 +19,7 @@ import json
 import os
 import platform
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,9 +28,6 @@ import pandas as pd
 
 import tomllib  # Python >= 3.12 (requires-python)
 
-#: RNA grid (input3 columns; the fit times) and MS grid (input1 columns), minutes.
-DEFAULT_TIME_POINTS = [4.0, 8.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]
-DEFAULT_MS_TIME_POINTS = [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]
 TF_PROTEIN_SOURCES = ('protein_then_mrna', 'mrna', 'legacy_first_site')
 MS_ALIGNMENTS = ('by_time', 'legacy_position')
 LOSS_TYPES = {0: 'MSE', 1: 'MAE', 2: 'soft L1', 3: 'Cauchy', 4: 'arctan', 5: 'elastic net', 6: 'Tikhonov'}
@@ -60,8 +57,8 @@ class RunConfig:
             Estimated.
         tf_protein_source (str): ``protein_then_mrna`` (default), ``mrna`` or ``legacy_first_site`` (control only).
         ms_alignment (str): ``by_time`` (default) or ``legacy_position`` (control only).
-        time_points (list[float]): RNA grid (input3 columns), minutes.
-        ms_time_points (list[float]): MS grid (input1 columns), minutes.
+        time_points (list[float]): RNA grid (input3 columns), minutes. Required: TFOpt has no built-in grid.
+        ms_time_points (list[float]): MS grid (input1 columns), minutes. Required.
         out_file (str): Name of the results workbook.
         maxiter (int): Solver iteration cap.
         tol (float): Solver tolerance (SLSQP ftol).
@@ -81,6 +78,8 @@ class RunConfig:
     input3: Path
     input4: Path
     results_dir: Path
+    time_points: list
+    ms_time_points: list
     method: str = 'scipy-slsqp'
     n_starts: int = 64
     jitter_scale: float = 0.10
@@ -93,8 +92,6 @@ class RunConfig:
     prediction_transform: str = 'clip'
     tf_protein_source: str = 'protein_then_mrna'
     ms_alignment: str = 'by_time'
-    time_points: list = field(default_factory=lambda: list(DEFAULT_TIME_POINTS))
-    ms_time_points: list = field(default_factory=lambda: list(DEFAULT_MS_TIME_POINTS))
     out_file: str = 'tfopt_results.xlsx'
     maxiter: int = 20000
     tol: float = 1e-10
@@ -206,6 +203,10 @@ def load_config(path=None, **overrides) -> RunConfig:
             values[key] = tf[key]
     if tf.get('copy_to_ode_data_dir'):
         values['copy_to_ode_data_dir'] = root / paths.get('ode_data_dir', 'data/ode')
+    missing = [k for k in ('time_points', 'ms_time_points') if k not in values and k not in overrides]
+    if missing:
+        raise ValueError(f"{path}: [tfopt] must set {' and '.join(missing)} (the RNA and MS time grids in minutes); "
+                         'TFOpt has no built-in time grid')
     for key, value in LEGACY_DEFAULTS.items():
         values.setdefault(key, value)
     unknown = set(overrides) - {f.name for f in dataclasses.fields(RunConfig)}
@@ -244,7 +245,7 @@ class ValidationReport:
         return self.errors.empty
 
 
-def validate_inputs(input1, input3, input4, *, ms_time_points=None, time_points=None,
+def validate_inputs(input1, input3, input4, *, ms_time_points, time_points,
                     tf_protein_source='protein_then_mrna', ms_alignment='by_time') -> ValidationReport:
     """Check input1, input3 and input4 before a run: columns, values, duplicates, coverage and what a run drops.
 
@@ -255,7 +256,7 @@ def validate_inputs(input1, input3, input4, *, ms_time_points=None, time_points=
 
     Args:
         input1, input3, input4 (str | Path | DataFrame): The inputs.
-        ms_time_points, time_points (list[float] | None): MS and RNA grids (defaults: the shipped grids).
+        ms_time_points, time_points (list[float]): MS and RNA grids from the configuration (required).
         tf_protein_source, ms_alignment (str): As the run settings.
 
     Returns:
@@ -275,8 +276,7 @@ def validate_inputs(input1, input3, input4, *, ms_time_points=None, time_points=
             add(f'{name} readable', 'error', 1, str(exc))
             return None
 
-    ms = list(DEFAULT_MS_TIME_POINTS if ms_time_points is None else ms_time_points)
-    rna = list(DEFAULT_TIME_POINTS if time_points is None else time_points)
+    ms, rna = list(ms_time_points), list(time_points)
     d1, d3, d4 = read(input1, 'input1'), read(input3, 'input3'), read(input4, 'input4')
     coverage = {'input1_rows': 0, 'input3_rows': 0, 'input4_rows': 0, 'targets': 0, 'targets_used': 0, 'tfs': 0,
                 'tfs_protein': 0, 'tfs_mrna': 0, 'tfs_first_site': 0, 'tfs_excluded': 0, 'edges': 0, 'edges_used': 0}
@@ -528,7 +528,7 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
     predictions = np.asarray(compute_predictions(final_x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use,
                                                  n_genes, beta_start_indices, num_psites, transform))
     if c.plots:
-        plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, expr_time_cols, regulators,
+        plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, c.time_points, regulators,
                                    tf_protein_matrix, tf_ids, num_targets=n_genes, save_path=out_dir)
     save_results_to_excel(gene_ids, tf_ids, final_alpha, final_beta, psite_labels_arr, expression_matrix,
                           predictions, result.fun, reg_map, filename=workbook, tf_sources=tf_sources,

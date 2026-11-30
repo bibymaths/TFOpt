@@ -9,11 +9,13 @@ from tfopt.fitanalysis.networks import build_network
 
 ROOT=Path(__file__).resolve().parents[1]
 RAW=ROOT/'notebooks/data/input1.csv'
+# The RNA grid comes from the configuration (TFOpt has no built-in time grid): the toy config's grid.
+TIMES=__import__('tomllib').loads((__import__('pathlib').Path(__file__).resolve().parents[1]/'notebooks/data/toy.toml').read_text())['tfopt']['time_points']
 
 
 def test_exporter_schema_and_prediction_agreement(workbook_file,problem):
     path,x=workbook_file
-    workbook=load_workbook(path)
+    workbook=load_workbook(path,TIMES)
     result=analyze(workbook,RAW,lower_bound=-2,upper_bound=2)
     assert not result.warnings
     expected=workbook.estimated.to_numpy()
@@ -28,7 +30,7 @@ def test_exporter_schema_and_prediction_agreement(workbook_file,problem):
 def test_row_and_time_column_alignment(workbook_file):
     sheets=pd.read_excel(workbook_file[0],sheet_name=None)
     sheets['Estimated']=sheets['Estimated'].iloc[::-1][list(reversed(sheets['Estimated'].columns))]
-    workbook=load_workbook(sheets)
+    workbook=load_workbook(sheets,TIMES)
     np.testing.assert_allclose(workbook.observed,workbook.estimated,atol=1e-12)
     columns,times=time_grid(pd.DataFrame(columns=['mRNA','x3','x1','x2']),[1.,3.,11.])
     assert columns==['x1','x2','x3']
@@ -55,11 +57,11 @@ def test_malformed_workbooks(workbook_file,change):
     else:
         sheets['Observed']=sheets['Observed'].iloc[:0]
         sheets['Estimated']=sheets['Estimated'].iloc[:0]
-    with pytest.raises(ValueError):load_workbook(sheets)
+    with pytest.raises(ValueError):load_workbook(sheets,TIMES)
 
 
 def test_missing_signals_are_not_silently_zeroed(workbook_file):
-    workbook=load_workbook(workbook_file[0])
+    workbook=load_workbook(workbook_file[0],TIMES)
     absent=analyze(workbook)
     assert not absent.effects and absent.warnings
     assert np.isnan(absent.targets['G0']['prediction']).all()
@@ -80,7 +82,7 @@ def test_legacy_prefix_drop_and_full_rna_fallback(workbook_file):
     # first S_/T_/Y_ row as protein proxy, five-column drop, RNA fallback. Old toy layout: protein rows as S_protein.
     sheets=pd.read_excel(workbook_file[0],sheet_name=None)
     sheets['Beta Values']=sheets['Beta Values'].drop(columns='Source')
-    workbook=load_workbook(sheets)
+    workbook=load_workbook(sheets,TIMES)
     original=pd.read_csv(RAW)
     original['Psite']=original['Psite'].fillna('S_protein')
     raw=original[['GeneID','Psite']].copy()
@@ -100,13 +102,13 @@ def test_legacy_prefix_drop_and_full_rna_fallback(workbook_file):
 def test_source_column_selects_signals(workbook_file):
     # T6: a TF-level beta with Source "mrna" uses input3, "protein" the empty-Psite input1 row, never a site.
     sheets=pd.read_excel(workbook_file[0],sheet_name=None)
-    workbook=load_workbook(sheets)
+    workbook=load_workbook(sheets,TIMES)
     original=pd.read_csv(RAW)
     raw=original[original['GeneID']!='TF0']
     mrna=original[original['GeneID']=='TF0'].drop(columns='Psite')
     beta=sheets['Beta Values'].copy();beta.loc[beta['TF'].eq('TF0')&beta['PSite'].isna(),'Source']='mrna'
     sheets['Beta Values']=beta
-    result=analyze(load_workbook(sheets),raw,mrna)
+    result=analyze(load_workbook(sheets,TIMES),raw,mrna)
     assert result.targets['G0']['complete']
     np.testing.assert_allclose(result.targets['G0']['prediction'],workbook.estimated.loc['G0'],atol=1e-12)
     components=result.tables['protein_phosphosite_components'].set_index(['TF','PSite'])
@@ -114,17 +116,17 @@ def test_source_column_selects_signals(workbook_file):
     assert components.loc[('TF1',''),'source']=='input1 protein'
     beta.loc[beta['TF'].eq('TF0')&beta['PSite'].isna(),'Source']='bogus'
     sheets['Beta Values']=beta
-    with pytest.raises(ValueError):load_workbook(sheets)
+    with pytest.raises(ValueError):load_workbook(sheets,TIMES)
 
 
 def test_empty_edges_and_zero_signals(workbook_file):
     sheets=pd.read_excel(workbook_file[0],sheet_name=None)
     sheets['Alpha Values']=sheets['Alpha Values'].iloc[:0]
     sheets['Beta Values']=sheets['Beta Values'].iloc[:0]
-    result=analyze(load_workbook(sheets))
+    result=analyze(load_workbook(sheets,TIMES))
     assert result.tables['regulatory_load'].empty
     assert not build_network(result.tables['edge_contributions'])
-    workbook=load_workbook(workbook_file[0])
+    workbook=load_workbook(workbook_file[0],TIMES)
     raw=pd.read_csv(RAW)
     raw.loc[raw['GeneID']=='TF0',raw.columns[2:]]=0.
     result=analyze(workbook,raw)
@@ -150,14 +152,14 @@ def test_negative_effects_and_network_roles(workbook_file):
     raw=pd.read_csv(RAW)
     raw.loc[(raw['GeneID']=='TF1')&(raw['Psite'].isna()),raw.columns[2:]]=2.
     raw.loc[(raw['GeneID']=='TF1')&(raw['Psite']=='S_1'),raw.columns[2:]]=0.
-    result=analyze(load_workbook(sheets),raw)
+    result=analyze(load_workbook(sheets,TIMES),raw)
     assert (result.effects['TF1']<0).all()
     assert (result.tables['knockout_effects'].query("TF == 'TF1' and mRNA == 'G3'")['delta_auc']<0).all()
     graph=build_network(result.tables['edge_contributions'])
     assert graph.nodes['tf::TF1']['kind']=='TF' and graph.nodes['target::G3']['kind']=='mRNA'
     assert graph['tf::TF1']['target::G3']['sign']==-1
     assert not build_network(result.tables['edge_contributions'],min_alpha=2.)
-    unknown=build_network(analyze(load_workbook(sheets)).tables['edge_contributions'])
+    unknown=build_network(analyze(load_workbook(sheets,TIMES)).tables['edge_contributions'])
     assert unknown['tf::TF1']['target::G3']['sign'] is None
 
 
@@ -181,6 +183,6 @@ def test_frechet_alignment_irregular_time_and_missing_flags():
 
 
 def test_bound_pressure_respects_asymmetric_configuration(workbook_file):
-    result=analyze(load_workbook(workbook_file[0]),RAW,lower_bound=-.2,upper_bound=1.2)
+    result=analyze(load_workbook(workbook_file[0],TIMES),RAW,lower_bound=-.2,upper_bound=1.2)
     beta=result.tables['beta_bound_pressure'].query("TF == 'TF1'")
     assert beta['at_bound'].all()

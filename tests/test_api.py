@@ -29,12 +29,17 @@ def test_load_config_defaults_and_overrides(example, tmp_path):
     with pytest.raises(ValueError):
         api.load_config(example, method='SLSQP')
     # keys absent from a config keep the earlier tfopt-local defaults; jitter_frac is accepted
+    grids = 'time_points = [1, 2, 3]\nms_time_points = [0, 1, 2, 3]\n'
+    nogrid = tmp_path / 'nogrid.toml'
+    nogrid.write_text('[tfopt]\nn_starts = 2\n')
+    with pytest.raises(ValueError, match='no built-in time grid'):       # grids come only from the configuration
+        api.load_config(nogrid)
     bare = tmp_path / 'bare.toml'
-    bare.write_text('[paths]\ndata_dir = "d"\n[tfopt]\njitter_frac = 0.3\n')
+    bare.write_text('[paths]\ndata_dir = "d"\n[tfopt]\njitter_frac = 0.3\n' + grids)
     b = api.load_config(bare)
     assert (b.method, b.n_starts, b.jitter_scale, b.tol, b.n_jobs) == ('lbfgsb', 4, 0.3, 1e-7, 1)
     both = tmp_path / 'both.toml'
-    both.write_text('[tfopt]\njitter_frac = 0.3\njitter_scale = 0.1\n')
+    both.write_text('[tfopt]\njitter_frac = 0.3\njitter_scale = 0.1\n' + grids)
     with pytest.raises(ValueError):
         api.load_config(both)
     shipped = api.load_config(ROOT / 'config.toml')
@@ -44,7 +49,8 @@ def test_load_config_defaults_and_overrides(example, tmp_path):
 def test_validate_inputs(example):
     from tfopt import api
     c = api.load_config(example)
-    rep = api.validate_inputs(c.input1, c.input3, c.input4)
+    grids = dict(ms_time_points=c.ms_time_points, time_points=c.time_points)
+    rep = api.validate_inputs(c.input1, c.input3, c.input4, **grids)
     assert rep.ok, rep.checks
     cov = rep.coverage
     assert (cov['targets'], cov['targets_used'], cov['tfs'], cov['tfs_protein'], cov['tfs_mrna'],
@@ -52,12 +58,12 @@ def test_validate_inputs(example):
     assert rep.skipped.to_dict('records') == [{'Source': 'TFD', 'Target': 'G4',
                                                'reason': 'TF has no input1 or input3 series'}]
     i1 = pd.read_csv(c.input1)
-    assert not api.validate_inputs(i1.drop(columns='x14'), c.input3, c.input4).ok          # MS grid mismatch
-    assert not api.validate_inputs(pd.concat([i1, i1.iloc[:1]]), c.input3, c.input4).ok    # duplicated row
+    assert not api.validate_inputs(i1.drop(columns='x14'), c.input3, c.input4, **grids).ok          # MS grid mismatch
+    assert not api.validate_inputs(pd.concat([i1, i1.iloc[:1]]), c.input3, c.input4, **grids).ok    # duplicated row
     bad = i1.copy(); bad.loc[0, 'x3'] = np.nan
-    assert not api.validate_inputs(bad, c.input3, c.input4).ok                              # missing value
-    assert not api.validate_inputs(c.input1, c.input3, pd.DataFrame({'Source': ['TFA']})).ok
-    assert not api.validate_inputs(c.input1, Path('/nonexistent.csv'), c.input4).ok
+    assert not api.validate_inputs(bad, c.input3, c.input4, **grids).ok                              # missing value
+    assert not api.validate_inputs(c.input1, c.input3, pd.DataFrame({'Source': ['TFA']}), **grids).ok
+    assert not api.validate_inputs(c.input1, Path('/nonexistent.csv'), c.input4, **grids).ok
 
 
 def test_run_recovers_the_example_and_records_provenance(example, tmp_path):
@@ -121,3 +127,16 @@ def test_tfopt_local_help_without_config_and_clear_error(tmp_path):
     r = subprocess.run([sys.executable, '-m', 'tfopt.local'], cwd=ROOT, capture_output=True, text=True,
                        env={**os.environ, **env})
     assert r.returncode == 2 and 'no configuration found' in r.stderr
+
+
+def test_no_built_in_time_grid():
+    """Owner decision: every time grid comes from the configuration; the package defines none."""
+    import re
+    pattern = re.compile(r'\b(4\.?0?, ?8\.?0?, ?15|0\.0, ?0\.5, ?0\.75|8, ?16, ?30, ?60)')
+    for path in (ROOT / 'tfopt').rglob('*.py'):
+        if path.parent.name == 'examples':      # the example project writes its own config.toml with its grids
+            continue
+        assert not pattern.search(path.read_text()), path
+    from tfopt.processing.tfseries import build_tf_series
+    with pytest.raises(ValueError, match='no built-in time grid'):
+        build_tf_series(pd.DataFrame(columns=['GeneID', 'Psite']), pd.DataFrame(columns=['GeneID']))

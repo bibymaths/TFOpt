@@ -22,6 +22,13 @@ _NAMES = ('PROJECT_ROOT', 'DATA_DIR', 'OUT_DIR', 'LOG_DIR', 'ODE_DATA_DIR', 'INP
           'TF_PROTEIN_SOURCE', 'MS_ALIGNMENT', '_CFG', '_PATHS')
 
 
+def _required(cfg, key):
+    if key not in cfg:
+        raise ValueError(f"the configuration ({cfg.get('_root')}) must set [tfopt] {key}; TFOpt has no built-in "
+                         "time grid")
+    return cfg[key]
+
+
 def _compute():
     cfg = load("local", "tfopt")
     paths = cfg.get("_paths", {}) or {}
@@ -36,9 +43,8 @@ def _compute():
         'INPUT4': data / cfg.get("input4", "input4.csv"),
         'OUT_FILE': out / cfg.get("out_file", "tfopt_results.xlsx"),
         # RNA grid (input3 columns, fit times) and MS grid of input1's columns (T6c: matched by actual time).
-        'TIME_POINTS': np.asarray(cfg.get("time_points", [4, 8, 15, 30, 60, 120, 240, 480, 960]), dtype=float),
-        'MS_TIME_POINTS': np.asarray(cfg.get("ms_time_points", [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0,
-                                                                 120.0, 240.0, 480.0, 960.0]), dtype=float),
+        'TIME_POINTS': np.asarray(_required(cfg, "time_points"), dtype=float),
+        'MS_TIME_POINTS': np.asarray(_required(cfg, "ms_time_points"), dtype=float),
         # Copy the results workbook into ode_data_dir (never over an existing file); off unless asked for.
         'COPY_TO_ODE_DATA_DIR': bool(cfg.get("copy_to_ode_data_dir", False)),
         # Seed of the starting values (alpha, beta) drawn before the multistart (DECISIONS_T6 4).
