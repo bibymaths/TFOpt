@@ -22,6 +22,9 @@ only prints it). Stop the app with Ctrl+C (a running fit is cancelled).
   Do not share the link.
 - **Uploads:** only `.csv` for the three inputs and `.toml` for the optional configuration, at most 50 MB each
   (`--max-upload-mb`).
+- **Settings from a configuration** (`--config config.toml`; by default `TFOPT_CONFIG`, or in a clone the
+  repository's `config.toml`): its settings, the time grids included, pre-fill the configuration step and are used for
+  every setting you leave unchanged. Its paths are not used. Without one, enter the time grids.
 
 ## 1. Inputs
 
@@ -88,6 +91,7 @@ folder with `tfopt.api.read_results`. The tables:
 | TF sources | number of TFs whose base series is the protein row, the mRNA or the first site | `run_config.json` |
 | KKT | stationarity, primal and dual feasibility, complementary slackness | workbook, KKT Diagnostics |
 | KKT multipliers | equality and active-bound multipliers | workbook, KKT Multipliers |
+| Negative predictions | per target, the smallest summed prediction before the transform and its negative time points | workbook, Prediction Check |
 
 **Download** saves the run bundle (`<run id>.tfopt.zip`), when the run wrote one: the run's tables, the workbook, the
 inputs, the resolved configuration and the log; check it with `tfopt bundle --check`. When no bundle was written the

@@ -236,12 +236,13 @@ def test_gui_backend_and_api_give_identical_results(tmp_path, capfd):
     res = session.results(run_id)
     assert json.loads(json.dumps(res, allow_nan=False)) == res
     for name in ("metrics", "convergence", "multistart", "constraint_checks", "alpha", "beta", "tf_sources",
-                 "kkt_conditions", "kkt_multipliers"):
+                 "kkt_conditions", "kkt_multipliers", "prediction_check"):
         assert res["tables"][name]["rows"], name
     assert "Source" in res["tables"]["beta"]["columns"]
     s = res["summary"]
     assert s["objective"] == ref.best_objective and s["selected_start"] == ref.selected_start
     assert s["starts"] == 2 and s["constraint_checks_passed"] == s["constraint_checks"] > 0
+    assert s["negative_prediction_targets"] == api.read_results(cfg.results_dir).run_config["negative_predictions"]["targets"]
     assert s["kkt_passed"] == s["kkt_conditions"] == 4 and s["tf_sources"] == {"protein": 2, "mrna": 1,
                                                                                  "first_site": 0}
 
@@ -309,3 +310,40 @@ def test_tfopt_app_command_line(tmp_path, monkeypatch, capsys):
     assert f"http://127.0.0.1:54321/?token={s.token}" in capsys.readouterr().out
     from tfopt.cli import build_parser
     assert build_parser().parse_args(["app"]).app_args == []
+
+
+def test_config_option_prefills_the_settings(tmp_path, monkeypatch, capsys):
+    """``tfopt-app --config`` (KinOpt 0.11.0): the config's settings (time grids included, paths not) are the GUI's
+    defaults, and a run uses them for every setting the browser leaves unchanged."""
+    from tfopt.app.backend import Session
+    from tfopt.examples import example_grids, write_example
+    config = write_example(tmp_path / "ex", n_starts=3)
+    (tmp_path / "ex" / "config.toml").write_text(config.read_text().replace("start_seed = 0", "start_seed = 5"))
+    session = Session(tmp_path / "work", config=config)
+    values = session.defaults()["values"]
+    ms, rna = example_grids()
+    assert values["ms_time_points"] == ms and values["time_points"] == rna
+    assert values["n_starts"] == 3 and values["start_seed"] == 5 and session.config == config.resolve()
+    cfg = session.run_config({"n_starts": 1})                       # unchanged settings come from the config
+    assert cfg.n_starts == 1 and cfg.start_seed == 5 and list(cfg.time_points) == rna
+    assert cfg.input1 == (tmp_path / "work/inputs/input1.csv").resolve()   # paths stay in the working folder
+    assert Session(tmp_path / "plain").defaults()["values"]["time_points"] == []
+
+    import tfopt.app.server as server_mod
+    from tfopt.app.__main__ import main
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 54321)
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    seen = {}
+    monkeypatch.setattr(server_mod, "make_server", lambda session, port=0: seen.setdefault("s", session) and FakeServer())
+    assert main(["--workdir", str(tmp_path / "w"), "--config", str(config), "--no-browser"]) == 0
+    assert seen["s"].config == config.resolve() and f"Settings from {config.resolve()}" in capsys.readouterr().out
+    assert main(["--workdir", str(tmp_path / "w2"), "--config", str(tmp_path / "missing.toml"), "--no-browser"]) == 2
+    assert "missing.toml" in capsys.readouterr().err

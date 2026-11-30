@@ -108,6 +108,16 @@ class _Run:
     accepted: bool | None = None
 
 
+def _settings_of(path, label) -> dict:
+    """The settings of a config.toml (``tfopt.api.load_config``) without the paths the GUI chooses itself."""
+    from tfopt import api
+    try:
+        cfg = api.load_config(path)
+    except (TypeError, KeyError) as exc:
+        raise ValueError(f"{label}: {exc}") from exc
+    return {k: v for k, v in cfg.to_dict().items() if k not in LOCKED_SETTINGS}
+
+
 class Session:
     """State of one GUI session: the working folder, the token, the uploads and the runs.
 
@@ -115,9 +125,14 @@ class Session:
         workdir (str | Path): The working folder; created if missing. Nothing is written outside it.
         max_upload_bytes (int): Largest accepted upload.
         token (str | None): Session token; a random one by default.
+        config (str | Path | None): A config.toml whose settings (time grids included; not its paths) are the GUI's
+            defaults and the base of every run (``tfopt-app --config``, as KinOpt 0.11.0).
+
+    Raises:
+        ValueError: ``config`` is not a valid configuration (see ``config_settings``).
     """
 
-    def __init__(self, workdir, max_upload_bytes=DEFAULT_MAX_UPLOAD_BYTES, token=None):
+    def __init__(self, workdir, max_upload_bytes=DEFAULT_MAX_UPLOAD_BYTES, token=None, config=None):
         self.workdir = Path(workdir).expanduser().resolve()
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.max_upload_bytes = int(max_upload_bytes)
@@ -125,6 +140,8 @@ class Session:
         self._runs: dict[str, _Run] = {}
         self._lock = threading.Lock()
         self._ctx = mp.get_context("spawn")
+        self.config = None if config is None else Path(config).expanduser().resolve()
+        self.preset = {} if self.config is None else _settings_of(self.config, str(self.config))
 
     # ------------------------------------------------------------------------------------------ paths
 
@@ -188,16 +205,10 @@ class Session:
         Raises:
             ValueError: The file is not valid TOML, lacks a time grid or has an unsupported value.
         """
-        from tfopt import api
         path = self.resolve(relative)
         if not path.is_file():
             raise PathError(f"{relative} does not exist")
-        try:
-            cfg = api.load_config(path)
-        except (TypeError, KeyError) as exc:
-            raise ValueError(f"{relative}: {exc}") from exc
-        values = cfg.to_dict()
-        return {k: v for k, v in values.items() if k not in LOCKED_SETTINGS}
+        return _settings_of(path, relative)
 
     def use_example(self) -> dict:
         """Copy the synthetic example (``tfopt.examples``) into ``inputs/`` and return its files and settings.
@@ -237,6 +248,7 @@ class Session:
         choices = {"method": list(METHODS), "prediction_transform": list(PREDICTION_TRANSFORMS),
                    "loss_type": sorted(LOSS_TYPES), "tf_protein_source": list(TF_PROTEIN_SOURCES),
                    "ms_alignment": list(MS_ALIGNMENTS)}
+        values.update(self.preset)  # tfopt-app --config
         return {"values": values, "required": REQUIRED_SETTINGS, "basic": BASIC_SETTINGS,
                 "advanced": [f.name for f in fields if f.name not in BASIC_SETTINGS], "choices": choices,
                 "choice_labels": {"loss_type": {str(k): v for k, v in LOSS_TYPES.items()}}}
@@ -255,6 +267,8 @@ class Session:
         from tfopt.api import RunConfig
         settings = dict(settings or {})
         locked = LOCKED_SETTINGS & set(settings)
+        # The browser sends only what differs from the defaults: the rest comes from --config (if given).
+        settings = {**self.preset, **settings}
         if locked:
             raise ValueError(f"settings not allowed from the GUI: {', '.join(sorted(locked))}")
         fields = {f.name: f for f in dataclasses.fields(RunConfig)}
@@ -472,7 +486,7 @@ class Session:
                                     float(cfg.get("feasibility_tol", 1e-8)))
         tables["constraint_checks"] = _table(checks)
         for key, sheet in (("alpha", "Alpha Values"), ("beta", "Beta Values"), ("kkt_conditions", "KKT Diagnostics"),
-                           ("kkt_multipliers", "KKT Multipliers")):
+                           ("kkt_multipliers", "KKT Multipliers"), ("prediction_check", "Prediction Check")):
             if sheet in sheets:
                 tables[key] = _table(sheets[sheet])
         sources = rc.get("tf_sources") or {}
@@ -493,6 +507,7 @@ class Session:
             "kkt_conditions": 0 if kkt is None else len(kkt),
             "kkt_passed": None if kkt is None else int(kkt["passed"].astype(bool).sum()),
             "tf_sources": _jsonable_dict(sources),
+            "negative_prediction_targets": (rc.get("negative_predictions") or {}).get("targets"),
         }
         try:
             bundle = self.bundle_path(run_id).name

@@ -25,13 +25,28 @@ def main(argv=None) -> int:
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: a free port)")
     p.add_argument("--max-upload-mb", type=float, default=DEFAULT_MAX_UPLOAD_BYTES / 2**20,
                    help="largest accepted upload in MB (default 50)")
+    p.add_argument("--config", type=Path, default=None,
+                   help="config.toml whose settings (time grids included, not its paths) pre-fill the configuration "
+                        "(default: TFOPT_CONFIG, or in a clone the repository's config.toml; without one, enter the "
+                        "time grids)")
     p.add_argument("--no-browser", action="store_true", help="only print the URL")
     args = p.parse_args(argv)
 
-    session = Session(args.workdir, max_upload_bytes=int(args.max_upload_mb * 2**20))
+    config = args.config
+    if config is None:
+        import config_loader
+        found = config_loader.config_path()
+        config = found if found.is_file() else None
+    try:
+        session = Session(args.workdir, max_upload_bytes=int(args.max_upload_mb * 2**20), config=config)
+    except (OSError, ValueError) as exc:
+        print(f"tfopt-app: cannot use the configuration {config}: {exc}", file=sys.stderr)
+        return 2
     httpd = make_server(session, port=args.port)
     link = url(httpd, session)
     print(f"TFOpt app, working folder {session.workdir}")
+    print(f"Settings from {session.config}" if session.config else
+          "No config.toml found: enter the time grids in the configuration step (or pass --config)")
     print(f"Open (the link contains this session's token; do not share it): {link}")
     print("Stop with Ctrl+C.", flush=True)
     if not args.no_browser:
@@ -48,5 +63,10 @@ def main(argv=None) -> int:
     return 0
 
 
+def console_main() -> None:
+    """Console script ``tfopt-app``: `main` with a clean exit (``tfopt._exit.run_and_exit``)."""
+    from tfopt._exit import run_and_exit
+    run_and_exit(main)
+
 if __name__ == "__main__":
-    sys.exit(main())
+    console_main()

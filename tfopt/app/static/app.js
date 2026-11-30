@@ -30,6 +30,7 @@ const TABLES = [
   ['metrics', 'Objective and metrics'], ['convergence', 'Convergence'], ['multistart', 'Starts'],
   ['constraint_checks', 'Constraint checks'], ['alpha', 'α (TF → target)'], ['beta', 'β (TF and sites)'],
   ['tf_sources', 'TF sources'], ['kkt_conditions', 'KKT'], ['kkt_multipliers', 'KKT multipliers'],
+  ['prediction_check', 'Negative predictions'],
 ];
 
 const state = { step: 'inputs', uploaded: {}, validated: false, defaults: null, loaded: {}, settings: {},
@@ -368,6 +369,7 @@ async function loadResults() {
     ['Constraint checks passed', `${fmt(s.constraint_checks_passed)} of ${fmt(s.constraint_checks)}`],
     ['KKT conditions passed', `${fmt(s.kkt_passed)} of ${fmt(s.kkt_conditions)}`],
     ['TF sources', Object.entries(src).map(([k, v]) => `${k} ${fmt(v)}`).join(' · ') || 'null'],
+    ['Targets with a negative prediction', s.negative_prediction_targets],
   ]);
   if (r.bundle) {
     const dl = $('#download');
