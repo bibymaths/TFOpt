@@ -40,6 +40,7 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Fix feasible fit ranking and verify original-space convergence
 - Fix T6/T6c: TF base series from the protein row, aligned by actual time
 - An installed package fails on a run because the loader read the clone's config.toml
+- Pip install tfopt lacks Jinja2, so a default run fails writing the LaTeX tables
 
 ### Changed
 
@@ -130,4 +131,5 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - **release:** Changelog for 0.2.0
 - **release:** Changelog for 0.2.0 (regenerated)
 - Release notes 0.2.0: prediction check, no-accepted warning, app --config, clean exit
+- **release:** Changelog for 0.2.0 (regenerated)
 
