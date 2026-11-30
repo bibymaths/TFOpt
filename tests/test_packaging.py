@@ -14,7 +14,7 @@ PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
 #: Agreed upper bounds: the next major version (jax/jaxlib < 0.13 as KinOpt).
 UPPER = {"numpy": "3", "pandas": "3", "scipy": "2", "scikit-learn": "2", "jax": "0.13", "jaxlib": "0.13",
          "jaxopt": "1", "matplotlib": "4", "seaborn": "1", "plotly": "8", "openpyxl": "4", "xlsxwriter": "4",
-         "networkx": "4", "pyarrow": "20", "jinja2": "4"}
+         "networkx": "4", "pyarrow": "27", "jinja2": "4"}
 
 
 def _requirements():
@@ -106,3 +106,11 @@ def test_third_party_and_terms():
     assert (ROOT / "TERMS_OF_USE.md").read_text().startswith("# Terms of Use")
     for removed in ("Dockerfile", ".dockerignore", "CONTRIBUTING.md"):
         assert not (ROOT / removed).exists(), removed
+
+
+def test_pyarrow_range_admits_wheels_for_new_pythons():
+    """pyarrow 19.0.1 (pixi.lock) has wheels only up to CPython 3.13; with `<20`, `pip install tfopt` on Python 3.14+
+    had to build pyarrow from source and failed (v0.2.0's second publish run, ubuntu-26.04). The range must admit a
+    release with 3.14/3.15 wheels (26.0.1, validated by a clean install on Python 3.14)."""
+    req = _requirements()["pyarrow"]
+    assert req.specifier.contains("19.0.1") and req.specifier.contains("26.0.1"), req
