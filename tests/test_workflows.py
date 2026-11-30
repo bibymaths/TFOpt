@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 yaml = pytest.importorskip("yaml")
-WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def _load(name):
@@ -43,3 +44,31 @@ def test_release_is_tag_triggered_checked_and_published_by_trusted_publishing():
     assert pypi["needs"] == "release" and pypi["environment"]["name"] == "pypi"
     assert pypi["permissions"] == {"id-token": "write"}
     assert any("pypa/gh-action-pypi-publish" in str(s.get("uses", "")) for s in pypi["steps"])
+
+
+def test_every_pixi_task_in_the_workflows_exists_in_its_environment():
+    """`pixi run -e ENV TASK` fails if ENV cannot see TASK. v0.2.0's first publish run stopped there: the publish
+    environment has no-default-feature, so the [tasks] of the default feature (build-package) were not in it."""
+    import re
+    import tomllib
+    pixi = tomllib.loads((ROOT / "pixi.toml").read_text())
+    envs = pixi["environments"]
+    default_tasks = set(pixi.get("tasks", {}))
+
+    def tasks_of(env):
+        spec = envs.get(env, {}) if env != "default" else {}
+        spec = {"features": spec} if isinstance(spec, list) else spec
+        names = set() if spec.get("no-default-feature") else set(default_tasks)
+        for feature in spec.get("features", []):
+            names |= set(pixi.get("feature", {}).get(feature, {}).get("tasks", {}))
+        return names
+
+    seen = 0
+    for wf in (ROOT / ".github/workflows").glob("*.yml"):
+        for env, word in re.findall(r"pixi run (?:--frozen )?-e (\S+) (\S+)", wf.read_text()):
+            assert env == "default" or env in envs, (wf.name, env)
+            if word in ("python", "twine", "zensical", "pytest", "git"):  # a command, not a task
+                continue
+            assert word in tasks_of(env), f"{wf.name}: task {word!r} is not available in environment {env!r}"
+            seen += 1
+    assert seen > 0
