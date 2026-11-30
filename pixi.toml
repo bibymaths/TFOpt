@@ -2,7 +2,7 @@
 name = "tfopt"
 version = "0.1.0"
 description = "Transcription-factor contributions to mRNA expression with JAXopt local optimization"
-authors = ["Minna Normann", "Abhinav Mishra"]
+authors = ["Philomina Lillie Normann", "Abhinav Mishra"]
 channels = ["conda-forge"]
 # Explicit standard conda/PyPI name mappings avoid a remote metadata lookup.
 conda-pypi-map = { conda-forge = { mapping-mode = "replace", same-name-heuristic = true, mapping = { python = false, python-abi = false, jaxlib = "jaxlib", pyyaml = "PyYAML", markupsafe = "MarkupSafe", pymdown-extensions = "pymdown-extensions" } } }

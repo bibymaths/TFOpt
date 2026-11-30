@@ -10,4 +10,4 @@ Code lives in tfopt/local, tfopt/fitanalysis, tfopt/optimality, processing, conf
 
 Run `pixi run -e dev check-import`, `pixi run -e dev test`, `pixi run -e dev test-cov`, `pixi run -e docs docs-build`, and `TFOPT_CONFIG=notebooks/data/toy.toml pixi run tfopt-local`. Keep generated output in ignored directories. Do not change the production configuration from notebooks. Do not claim convergence or feasibility without measuring both.
 
-TFOpt was originally developed by **Minna Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.
+TFOpt was originally developed by **Philomina Lillie Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.

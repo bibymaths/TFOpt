@@ -4,7 +4,7 @@ Describe the problem and resulting TFOpt behavior.
 
 ## Scientific compatibility
 
-Describe any changes to predictions, loss selectors, constraints, CSV schemas, or result contracts. Preserve attribution to Minna Normann and Abhinav Mishra.
+Describe any changes to predictions, loss selectors, constraints, CSV schemas, or result contracts. Preserve attribution to Philomina Lillie Normann and Abhinav Mishra.
 
 ## Validation
 

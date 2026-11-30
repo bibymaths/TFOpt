@@ -40,4 +40,4 @@ See [executable commands](scripts.md), [dashboard inputs](https://github.com/bib
 
 The standalone branch already contained no root-level local/, evol/, fitanalysis/, common/, global/, networkmodel/, protwise/ or root package marker. No active root files were deleted or recreated. Necessary config, processing, tfopt, tests, docs, notebook and Pixi components remain. Historical source comparisons remain in migration documentation; runtime import tests reject obsolete parent dependencies.
 
-Maintained contributor metadata, acknowledgments and source headers now use **Minna Normann** alongside **Abhinav Mishra**. The account @Normann-BPh, immutable reference SHAs and Git history remain unchanged.
+Maintained contributor metadata, acknowledgments and source headers now use **Philomina Lillie Normann** alongside **Abhinav Mishra**. The account @Normann-BPh, immutable reference SHAs and Git history remain unchanged.

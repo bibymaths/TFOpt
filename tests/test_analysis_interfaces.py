@@ -23,7 +23,7 @@ def test_contributor_metadata_consistency():
             except UnicodeDecodeError:continue
             assert obsolete not in text,p
     citation=(ROOT/'CITATION.cff').read_text()
-    assert 'given-names: Minna' in citation and 'given-names: Abhinav' in citation
+    assert 'given-names: Philomina Lillie' in citation and 'given-names: Abhinav' in citation
     assert '@Normann-BPh' in (ROOT/'.github/CODEOWNERS').read_text()
 
 

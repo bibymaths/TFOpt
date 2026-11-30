@@ -1,6 +1,6 @@
 # TFOpt — Transcription Factor Optimization
 
-TFOpt was originally developed by **Minna Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.
+TFOpt was originally developed by **Philomina Lillie Normann** and subsequently extended and refined by **Abhinav Mishra**, with improvements to computational performance, code consistency, and software architecture.
 
 TFOpt independently estimates transcription-factor contributions to time-resolved mRNA expression. It shares KinOpt's repository architecture and developer workflow while retaining TF-specific signals, parameters and diagnostics.
 
@@ -45,7 +45,7 @@ MAE and elastic-net L1 are nonsmooth and remain exact. Use ProjectedGradient, or
 
 Read [architecture](docs/Documentation/architecture.md), [migration comparison](docs/Documentation/migration.md), [configuration](docs/Documentation/configuration.md) and the [ten tutorials](notebooks/README.md). Documentation is configured for https://bibymaths.github.io/TFOpt; this is not a claim of an existing deployment.
 
-The upstream scientific implementation and comments retain Minna Normann's authorship and Abhinav Mishra's subsequent work. Standalone licensing must be confirmed before redistribution; see [provenance](docs/Documentation/migration.md). No KinOpt DOI or license is asserted for TFOpt.
+The upstream scientific implementation and comments retain Philomina Lillie Normann's authorship and Abhinav Mishra's subsequent work. Standalone licensing must be confirmed before redistribution; see [provenance](docs/Documentation/migration.md). No KinOpt DOI or license is asserted for TFOpt.
 
 ## Dashboard and scientific analysis
 
