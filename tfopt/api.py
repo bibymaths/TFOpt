@@ -527,12 +527,18 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
 
     predictions = np.asarray(compute_predictions(final_x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use,
                                                  n_genes, beta_start_indices, num_psites, transform))
+    from tfopt.local.utils.params import prediction_check
+    raw = np.asarray(compute_predictions(final_x, regulators, tf_protein_matrix, psite_tensor, n_reg, T_use, n_genes,
+                                         beta_start_indices, num_psites, 'none'))  # before the transform
+    pred_check = prediction_check(list(gene_ids), raw, logger=logger)
+    negative = {'targets': int(pred_check['negative'].sum()), 'time_points': int(pred_check['negative_points'].sum())}
     if c.plots:
         plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, c.time_points, regulators,
                                    tf_protein_matrix, tf_ids, num_targets=n_genes, save_path=out_dir)
     save_results_to_excel(gene_ids, tf_ids, final_alpha, final_beta, psite_labels_arr, expression_matrix,
                           predictions, result.fun, reg_map, filename=workbook, tf_sources=tf_sources,
-                          prediction_transform=transform, kkt_report=kkt, method=result.method)
+                          prediction_transform=transform, kkt_report=kkt, method=result.method,
+                          prediction_check=pred_check)
     if c.fit_analysis and c.plots:
         from tfopt.fitanalysis.helper import Plotter
         plotter = Plotter(workbook, out_dir)
@@ -552,7 +558,7 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
                    'constraint_violation': result.constr_violation, 'method': result.method, **metrics}
     diagnostics.update(optimality_diagnostics(final_x, objective, geometry))
     diagnostics.update(final_error=result.final_error, runtime_s=result.runtime_s, nit=result.nit,
-                       **summary_columns(kkt))
+                       negative_prediction_targets=negative['targets'], **summary_columns(kkt))
     (out_dir / 'diagnostics.json').write_text(json.dumps(diagnostics, indent=2))
     if c.copy_to_ode_data_dir is not None:
         export_to_ode_data_dir(workbook, c.copy_to_ode_data_dir, enabled=True)
@@ -571,6 +577,7 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
         'inputs': [{'name': n, 'path': str(p), 'sha256': _sha256(p), 'bytes': Path(p).stat().st_size}
                    for n, p in (('input1', c.input1), ('input3', c.input3), ('input4', c.input4))],
         'tf_sources': {k: sum(v == k for v in tf_sources.values()) for k in ('protein', 'mrna', 'first_site')},
+        'negative_predictions': negative,
         'kkt': {'source': kkt.source, 'passed': kkt.passed, 'conditions': kkt.conditions.to_dict(orient='records')},
     }
     (out_dir / 'run_config.json').write_text(json.dumps(provenance, indent=2, default=str))

@@ -429,6 +429,34 @@
         }
       ]
     },
+    "prediction_check": {
+      "core": false,
+      "description": "Per target mRNA: the smallest summed prediction sum_k alpha_ik * activity_k(t) (before the prediction transform; with the default \"clip\" Estimated shows its negative values as 0) and the RNA time points where it is negative. An mRNA level cannot be negative, so a flagged target should be inspected (the workbook's Prediction Check sheet).",
+      "columns": [
+        {
+          "name": "mrna",
+          "dtype": "string",
+          "nullable": false,
+          "description": "target mRNA (input3 GeneID)"
+        },
+        {
+          "name": "min_prediction",
+          "dtype": "float64",
+          "nullable": true
+        },
+        {
+          "name": "negative_points",
+          "dtype": "int64",
+          "nullable": false
+        },
+        {
+          "name": "negative",
+          "dtype": "bool",
+          "nullable": false,
+          "description": "negative at any time point"
+        }
+      ]
+    },
     "reconstruction": {
       "core": false,
       "description": "Check that Estimated is reproduced from input1/input3, α, β, the Beta Source column and the prediction transform.",

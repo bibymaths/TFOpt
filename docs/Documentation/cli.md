@@ -53,7 +53,7 @@ The time grids (`time_points`, `ms_time_points`) have no command-line option and
 configuration, and a configuration without them stops with an error.
 
 The results folder holds the workbook (`tfopt_results.xlsx`: Alpha Values, Beta Values, Residuals, Observed,
-Estimated, Optimization Results, KKT Diagnostics, KKT Multipliers), `multistart_summary.csv`,
+Estimated, Optimization Results, KKT Diagnostics, KKT Multipliers, Prediction Check), `multistart_summary.csv`,
 `multistart_params.npz`, `diagnostics.json`, `run_config.json` (the resolved configuration, seeds, versions, git
 commit and input sha256s), the plots, `report.html`, the logs, and `<results folder name>.tfopt.zip` (the
 [run bundle](bundle.md)).
@@ -80,6 +80,7 @@ from the workbook of an existing results folder.
 | `--workdir DIR` | `./tfopt-app` | Working folder: uploads, runs and their results stay inside it |
 | `--port N` | a free port | Port on 127.0.0.1 |
 | `--max-upload-mb MB` | 50 | Largest accepted upload |
+| `--config PATH` | `TFOPT_CONFIG`, or the clone's `config.toml` | Its settings (time grids included, not its paths) pre-fill the configuration |
 | `--no-browser` | | Only print the URL |
 
 See [The TFOpt app](app.md).

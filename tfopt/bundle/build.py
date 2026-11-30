@@ -339,6 +339,13 @@ def build_tables(results_dir) -> tuple[dict, dict]:
                                              "label": km["label"], "value": km["value"]})
     else:
         missing.append({"item": "table kkt_multipliers", "reason": "the workbook has no KKT Multipliers sheet"})
+    if "Prediction Check" in sheets:
+        pc = sheets["Prediction Check"]
+        t["prediction_check"] = pd.DataFrame({"mrna": pc["mRNA"].astype(str), "min_prediction": pc["min_prediction"],
+                                              "negative_points": pc["negative_points"].astype(np.int64),
+                                              "negative": pc["negative"].astype(bool)})
+    else:
+        missing.append({"item": "table prediction_check", "reason": "the workbook has no Prediction Check sheet"})
 
     from tfopt.analysis import curve_similarity, network_readout
     cs = curve_similarity(observed, estimated, tp)

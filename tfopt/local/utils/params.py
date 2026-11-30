@@ -99,3 +99,33 @@ def postprocess_results(result, n_alpha, n_genes, n_reg, beta_start_indices, num
             logger.info(f"   {label}: {beta_vec[q]:.4f}")
 
     return final_x, final_alpha, final_beta
+
+
+def prediction_check(targets, raw, logger=None):
+    """Flag the targets whose summed prediction is negative at any RNA time point (KinOpt 0.11.0's check, TF form).
+
+    ``raw`` is the summed prediction ``sum_k alpha_ik * activity_k(t)`` before the prediction transform. With the
+    default transform ``"clip"`` its negative values are 0 in Estimated; with ``"none"`` it is the fitted prediction
+    itself. An mRNA level cannot be negative, so a flagged target should be inspected.
+
+    Args:
+        targets (list of str): The target mRNA (GeneID) of each row of ``raw``.
+        raw (array): Summed prediction, shape (n_targets, n_time).
+        logger (logging.Logger | None): If given, a warning names the flagged targets.
+
+    Returns:
+        pandas.DataFrame: One row per target: ``mRNA``, ``min_prediction``, ``negative_points`` (time points with a
+        negative prediction) and ``negative`` (bool).
+    """
+    import pandas as pd
+    raw = np.asarray(raw, dtype=float)
+    neg = raw < 0
+    table = pd.DataFrame({"mRNA": list(targets),
+                          "min_prediction": raw.min(axis=1) if raw.size else np.zeros(len(targets)),
+                          "negative_points": neg.sum(axis=1).astype(int), "negative": neg.any(axis=1)})
+    flagged = table[table["negative"]]
+    if logger is not None and len(flagged):
+        logger.warning(f"Summed prediction is negative at {int(flagged['negative_points'].sum())} time points of "
+                       f"{len(flagged)} targets: {', '.join(map(str, flagged['mRNA']))} "
+                       "(see the workbook sheet 'Prediction Check')")
+    return table

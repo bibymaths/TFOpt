@@ -98,6 +98,13 @@ TABLES = {
                         "constraint) and active lower/upper bounds.",
                         "columns": [c("kind", S, description="equality, lower or upper"), c("index", I),
                                     c("label", S), c("value", F)]},
+    "prediction_check": {"core": False, "description": "Per target mRNA: the smallest summed prediction "
+                         "sum_k alpha_ik * activity_k(t) (before the prediction transform; with the default \"clip\" "
+                         "Estimated shows its negative values as 0) and the RNA time points where it is negative. An "
+                         "mRNA level cannot be negative, so a flagged target should be inspected (the workbook's "
+                         "Prediction Check sheet).",
+                         "columns": [MRNA, c("min_prediction", F, True), c("negative_points", I),
+                                     c("negative", B, description="negative at any time point")]},
     "reconstruction": {"core": False, "description": "Check that Estimated is reproduced from input1/input3, α, β, "
                        "the Beta Source column and the prediction transform.",
                        "columns": [MRNA, c("max_abs_error", F, True), c("tolerance", F), c("reproduced", B)]},

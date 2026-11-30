@@ -66,7 +66,7 @@ columns, the fit times) and `ms_time_points` (MS times of input1's columns). inp
 actual time.
 
 Results go to `paths.results_dir`: the workbook `tfopt_results.xlsx` (Alpha Values, Beta Values with `Source`,
-Residuals, Observed, Estimated, Optimization Results, KKT Diagnostics, KKT Multipliers), `multistart_summary.csv`,
+Residuals, Observed, Estimated, Optimization Results, KKT Diagnostics, KKT Multipliers, Prediction Check), `multistart_summary.csv`,
 `multistart_params.npz`, `diagnostics.json`, `run_config.json`, fit plots, fit-analysis figures, LaTeX tables,
 `report.html` and the run bundle `<results>.tfopt.zip`. Use a new results folder for each run.
 

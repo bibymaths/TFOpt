@@ -83,7 +83,7 @@ pixi run tfopt run --config config.toml        # or: tfopt-local --config config
 
 | Path | Content |
 |---|---|
-| `tfopt_results.xlsx` | Sheets `Alpha Values` (`mRNA`, `TF`, `Value`), `Beta Values` (`TF`, `PSite`, `Value`, `Source`), `Residuals`, `Observed`, `Estimated` (`mRNA`, `x1` … `xN`), `Optimization Results` (`Metric`, `Value`), `KKT Diagnostics`, `KKT Multipliers` |
+| `tfopt_results.xlsx` | Sheets `Alpha Values` (`mRNA`, `TF`, `Value`), `Beta Values` (`TF`, `PSite`, `Value`, `Source`), `Residuals`, `Observed`, `Estimated` (`mRNA`, `x1` … `xN`), `Optimization Results` (`Metric`, `Value`), `KKT Diagnostics`, `KKT Multipliers`, `Prediction Check` (`mRNA`, `min_prediction`, `negative_points`, `negative`) |
 | `multistart_summary.csv` | Objective, success, constraint residual, acceptance, seed label and KKT residuals of every start |
 | `multistart_params.npz` | Parameter vector of every start |
 | `diagnostics.json` | Data loss, regularization, constraint penalty and total objective as separate fields; feasibility, stationarity, KKT and solver status of the selected start |

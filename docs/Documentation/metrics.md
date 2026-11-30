@@ -71,7 +71,19 @@ a tolerance and a pass/fail verdict:
 
 They are written for every start (`kkt_*` columns of `multistart_summary.csv`), for the selected fit
 (`diagnostics.json`), and in the workbook (sheets "KKT Diagnostics" and "KKT Multipliers"). A start is accepted only
-if its KKT verdict passes. Do not report a fit as converged or feasible without these measurements.
+if its KKT verdict passes. If no start is accepted, a warning says so and the start is selected by the earlier rule
+(feasible first, then successful, then the lowest objective). Do not report a fit as converged or feasible without
+these measurements.
+
+## Prediction Check
+
+An mRNA level cannot be negative. Every run computes, for each target, the summed prediction
+$\sum_k \alpha_{ik}\,\mathrm{activity}_k(t)$ **before** the prediction transform and flags the targets where it is
+negative at any RNA time point: the workbook sheet "Prediction Check" (`mRNA`, `min_prediction`, `negative_points`,
+`negative`), the Optimization Results row "Targets with a negative prediction", `run_config.json`
+(`negative_predictions`: targets and time points), `diagnostics.json` (`negative_prediction_targets`), the bundle table
+`prediction_check` and a warning in the log. With the default transform `clip`, Estimated shows those points as 0; a
+flagged target should be inspected. (KinOpt 0.11.0 has the same check, per phosphosite.)
 
 ---
 

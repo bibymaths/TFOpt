@@ -86,6 +86,7 @@ zip).
 | Observed, Estimated, Residuals (mRNA, x1..xN) | `observed`, `estimated`, `residuals` (tidy, `time` in minutes) |
 | Optimization Results (Metric, Value) | `metrics` |
 | KKT Diagnostics, KKT Multipliers | `kkt_conditions` (with the multiplier `source` from run_config.json), `kkt_multipliers` |
+| Prediction Check | `prediction_check` |
 | multistart_summary.csv | `multistart`, `convergence` |
 | multistart_params.npz (X, fun, success, start_id) | `arrays/multistart_params.npy`, `multistart_parameters` |
 | input1/input3 series the fit used | `resim/tf_series`, `tf_activity`, `contributions`, `reconstruction` |
@@ -269,6 +270,17 @@ Lagrange multipliers: equality (one per sum-to-one constraint) and active lower/
 | `index` | int64 | no |  |  |
 | `label` | string | no |  |  |
 | `value` | float64 | no |  |  |
+
+### `tables/prediction_check.parquet`
+
+Per target mRNA: the smallest summed prediction sum_k alpha_ik * activity_k(t) (before the prediction transform; with the default "clip" Estimated shows its negative values as 0) and the RNA time points where it is negative. An mRNA level cannot be negative, so a flagged target should be inspected (the workbook's Prediction Check sheet).
+
+| Column | dtype | Nullable | Unit | Description |
+|---|---|---|---|---|
+| `mrna` | string | no |  | target mRNA (input3 GeneID) |
+| `min_prediction` | float64 | yes |  |  |
+| `negative_points` | int64 | no |  |  |
+| `negative` | bool | no |  | negative at any time point |
 
 ### `tables/reconstruction.parquet`
 
