@@ -3,7 +3,7 @@ import shutil
 from config_loader import load
 import json
 import numpy as np
-from tfopt.local.config.constants import parse_args, OUT_DIR, OUT_FILE, ODE_DATA_DIR
+from tfopt.local.config.constants import parse_args, OUT_DIR, OUT_FILE, ODE_DATA_DIR, START_SEED
 from tfopt.local.config.logconf import setup_logger
 from tfopt.local.utils.iodata import organize_output_files, create_report
 from tfopt.local.exporter.plotout import plot_estimated_vs_observed, plot_multistart_summary_runtime_overlay
@@ -56,7 +56,7 @@ def main():
     # STEP 3: Set up optimization parameters.
     x0, n_alpha, beta_start_indices, bounds, no_psite_tf, n_genes, n_TF, num_psites, lin_cons, T_use = \
         get_optimization_parameters(expression_matrix, tf_protein_matrix, n_reg, T_use,
-                                    psite_labels_arr, num_psites, lb, ub, regulators=regulators)
+                                    psite_labels_arr, num_psites, lb, ub, regulators=regulators, seed=START_SEED)
 
     # STEP 4: Run the optimization.
     settings = load("local", "tfopt")
@@ -129,7 +129,7 @@ def main():
                                 loss_type if loss_type < 5 else 0))
     diagnostics = {"data_fitting_loss": data_loss, "regularization_loss": result.fun-data_loss,
                    "constraint_penalty": 0., "total_penalized_objective": result.penalized_fun,
-                   "success": result.success, "accepted": getattr(result, "accepted", None),
+                   "start_seed": START_SEED, "success": result.success, "accepted": getattr(result, "accepted", None),
                    "message": result.message,
                    "constraint_violation": result.constr_violation, "method": result.method, **metrics}
     from tfopt.local.optcon.feasibility import ParameterGeometry

@@ -31,6 +31,7 @@ def test_end_to_end(tmp_path):
     cfg=(root/'notebooks/data/toy.toml').read_text()
     cfg=cfg.replace('data_dir = "."',f'data_dir = "{root / "notebooks/data"}"')
     cfg=cfg.replace('"../outputs/toy"',f'"{tmp_path}/results"').replace('"../outputs/toy/logs"',f'"{tmp_path}/results/logs"').replace('"../outputs/toy/ode"',f'"{tmp_path}/results/ode"')
+    cfg=cfg.replace('[tfopt.modes.local]','start_seed = 7\n[tfopt.modes.local]')
     config=tmp_path/'test.toml';config.write_text(cfg)
     env={**os.environ,'TFOPT_CONFIG':str(config)}
     run=subprocess.run([sys.executable,'-m','tfopt.local','--conf',str(config)],cwd=root,env=env,text=True,capture_output=True,timeout=240)
@@ -38,6 +39,7 @@ def test_end_to_end(tmp_path):
     out=tmp_path/'results'
     metrics=json.loads((out/'diagnostics.json').read_text())
     assert metrics['success'] and metrics['MSE']<1e-10 and metrics['constraint_violation']<1e-8
+    assert metrics['start_seed']==7 and metrics['accepted']  # DECISIONS_T6 4: configured start seed
     workbook=pd.ExcelFile(out/'tfopt_results.xlsx')
     assert {'Alpha Values','Beta Values','Observed','Estimated','Residuals','Optimization Results'}<=set(workbook.sheet_names)
     beta=pd.read_excel(workbook,sheet_name='Beta Values')
@@ -47,3 +49,13 @@ def test_end_to_end(tmp_path):
     assert np.load(out/'multistart_params.npz')['X'].shape[0]==2
     assert (out/'report.html').is_file() and (out/'tfopt_model_latex.tex').is_file()
     assert len(list(out.rglob('*.png')))>=10 and len(list(out.rglob('*.html')))>=2
+
+
+def test_start_seed_changes_starting_values(problem):
+    from tfopt.local.utils.params import get_optimization_parameters
+    obs,regs,prot=problem['args'][0],problem['args'][1],problem['args'][2]
+    nreg,T,labels,counts=problem['args'][4],problem['args'][5],problem['labels'],problem['args'][8]
+    a=get_optimization_parameters(obs,prot,nreg,T,labels,counts,-2,2,regulators=regs,seed=7)[0]
+    b=get_optimization_parameters(obs,prot,nreg,T,labels,counts,-2,2,regulators=regs,seed=7)[0]
+    c=get_optimization_parameters(obs,prot,nreg,T,labels,counts,-2,2,regulators=regs,seed=8)[0]
+    np.testing.assert_array_equal(a,b);assert not np.array_equal(a,c)
