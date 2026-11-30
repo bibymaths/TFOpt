@@ -270,4 +270,10 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
         kkt(candidate)
         candidate.accepted=_is_accepted(candidate, cfg.acceptance_tol)
         best=min((best,candidate),key=key)
+    if not getattr(best, 'accepted', False):
+        # As KinOpt 0.11.0 (select_start): say so, then the earlier ranking has selected the start.
+        import logging
+        logging.getLogger('tfopt').warning(
+            f'No start passed the acceptance rule (converged, residuals <= {cfg.acceptance_tol:g}, KKT conditions '
+            'passed); selecting by the objective among the feasible starts.')
     return best,results

@@ -110,3 +110,30 @@ def test_multistart_marks_accepted_starts(problem):
     assert all(hasattr(r, 'accepted') for r in rows) and best.accepted
     from tfopt.local.exporter.sheetutils import export_multistart_results
     assert 'accepted' in export_multistart_results(rows).columns
+
+
+def _tfopt_warnings(run):
+    import logging
+    records = []
+    handler = logging.Handler(level=logging.WARNING)
+    handler.emit = records.append
+    logger = logging.getLogger('tfopt')
+    logger.addHandler(handler)
+    try:
+        out = run()
+    finally:
+        logger.removeHandler(handler)
+    return out, [r.getMessage() for r in records]
+
+
+def test_warning_when_no_start_is_accepted(problem):
+    """As KinOpt 0.11.0's select_start: if no start passes the acceptance rule, a warning says so and the earlier
+    ranking (feasible, successful, objective) selects the start; an accepted start gives no warning."""
+    p = problem
+    (best, rows), messages = _tfopt_warnings(lambda: run_optimizer_multistart(
+        p['x0'], p['bounds'], p['cons'], *p['args'], cfg=MultiStartConfig(n_starts=2, seed=3, maxiter=1, tol=1e-14)))
+    assert not any(r.accepted for r in rows) and not best.accepted
+    assert any('No start passed the acceptance rule' in m for m in messages), messages
+    (best, rows), messages = _tfopt_warnings(lambda: run_optimizer_multistart(
+        p['x0'], p['bounds'], p['cons'], *p['args'], cfg=MultiStartConfig(n_starts=2, seed=3)))
+    assert best.accepted and not any('No start passed' in m for m in messages)
