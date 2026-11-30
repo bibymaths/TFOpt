@@ -15,6 +15,7 @@ def save_results_to_excel(
         tf_sources=None,
         prediction_transform="clip",
         kkt_report=None,
+        method=None,
 ):
     """
     Save the optimization results to an Excel file.
@@ -69,7 +70,8 @@ def save_results_to_excel(
     # --- Optimization Results ---
     from tfopt.fitanalysis.metrics import fit_metrics
     metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions),
-               "Prediction transform": prediction_transform}  # I2: transform used in the objective and Estimated
+               "Prediction transform": prediction_transform,  # I2: transform used in the objective and Estimated
+               **({} if method is None else {"Method": method})}  # as KinOpt 0.11's Summary rows
     df_metrics = pd.DataFrame(metrics.items(), columns=["Metric", "Value"])
     if filename is None:  # the configured workbook (read on use, not at import)
         from tfopt.local.config import constants
