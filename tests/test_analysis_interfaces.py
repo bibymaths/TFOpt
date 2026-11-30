@@ -24,7 +24,21 @@ def test_contributor_metadata_consistency():
             assert obsolete not in text,p
     citation=(ROOT/'CITATION.cff').read_text()
     assert 'given-names: Philomina Lillie' in citation and 'given-names: Abhinav' in citation
-    assert '@Normann-BPh' in (ROOT/'.github/CODEOWNERS').read_text()
+    # Code ownership is who is asked to review: the maintainer @bibymaths must be a code owner; nothing else is
+    # required there. Contributors are credited in the attribution metadata below, not through CODEOWNERS.
+    owners=[line for line in (ROOT/'.github/CODEOWNERS').read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith('#')]
+    assert any('@bibymaths' in line.split() for line in owners)
+    # Every author of CITATION.cff is credited by full name in the other attribution metadata.
+    import re
+    given=re.findall(r'given-names:\s*"?([^"\n]+?)"?\s*$',citation,re.M)
+    family=re.findall(r'family-names:\s*"?([^"\n]+?)"?\s*$',citation,re.M)
+    authors=[f'{g} {f}' for f,g in zip(family,given)]
+    assert authors==['Philomina Lillie Normann','Abhinav Mishra'],authors
+    for name in ['pyproject.toml','pixi.toml','mkdocs.yml','README.md']:
+        text=(ROOT/name).read_text()
+        for author in authors:
+            assert author in text,(name,author)
 
 
 def test_root_cleanup_and_no_legacy_runtime_imports():
