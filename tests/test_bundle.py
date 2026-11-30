@@ -1,0 +1,284 @@
+"""Run bundles (as KinOpt 0.11): round trip, hashes, tampering, the contract (manifest schema and tables.json).
+
+Every bundle here is made from a fresh run of the synthetic example project (tfopt.examples); no real data.
+"""
+import hashlib
+import importlib.util
+import json
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pa = pytest.importorskip("pyarrow")
+import pyarrow.parquet as pq  # noqa: E402
+
+from tfopt.bundle import CONTRACT_DIR, check_bundle, load_contract, make_bundle, validate_manifest  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+DTYPE = {"string": "string", "int64": "int64", "float64": "double", "bool": "bool"}
+
+
+@pytest.fixture(scope="module")
+def results(tmp_path_factory):
+    from tfopt import api
+    from tfopt.examples import write_example
+    cfg = api.load_config(write_example(tmp_path_factory.mktemp("bundle_run"), n_starts=2), plots=False,
+                          fit_analysis=False, report=False, n_jobs=1)
+    result = api.run(cfg, quiet=True)
+    return cfg, result
+
+
+def _sha(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def _manifest(bundle):
+    return json.loads((Path(bundle) / "manifest.json").read_text())
+
+
+def _rewrite(bundle, rel, table):
+    """Replace a table and update its manifest entry, so only the contract check can notice the change."""
+    path = Path(bundle) / rel
+    pq.write_table(table, path)
+    m = _manifest(bundle)
+    for f in m["files"]:
+        if f["path"] == rel:
+            f["sha256"], f["bytes"] = _sha(path), path.stat().st_size
+    (Path(bundle) / "manifest.json").write_text(json.dumps(m, indent=2))
+
+
+def test_round_trip(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    rep = check_bundle(b)
+    assert rep.ok, rep.errors
+    m = _manifest(b)
+    assert m["bundle_schema"] == "1.0" and m["producer"]["tfopt_version"] and m["bundle_id"].startswith("tfopt-")
+    assert m["config"]["prediction_transform"] == "clip" and m["seeds"]["start_seed"] == 0
+    assert m["seeds"]["base_seed"] == 123 and m["seeds"]["starts"] == [123, 124]
+    assert {i["name"]: i["sha256"] for i in m["inputs"]} == {"input1": _sha(cfg.input1), "input3": _sha(cfg.input3),
+                                                             "input4": _sha(cfg.input4)}
+    assert all(i["copied"] for i in m["inputs"]) and m["missing"] == [] and m["skipped"] == []
+    # the tables carry the workbook's numbers
+    wb = pd.read_excel(cfg.workbook, sheet_name=None)
+    edges = pd.read_parquet(b / "tables" / "edge_weights.parquet")
+    np.testing.assert_array_equal(edges["alpha"].to_numpy(), wb["Alpha Values"]["Value"].to_numpy())
+    assert list(edges["mrna"]) == list(wb["Alpha Values"]["mRNA"]) and list(edges["tf"]) == list(wb["Alpha Values"]["TF"])
+    reg = pd.read_parquet(b / "tables" / "regulator_weights.parquet")
+    np.testing.assert_array_equal(reg["beta"].to_numpy(), wb["Beta Values"]["Value"].to_numpy())
+    assert reg["component"].isna().sum() == wb["Beta Values"]["PSite"].isna().sum() == 3  # null, never 0 or ""
+    assert list(reg["source"]) == list(wb["Beta Values"]["Source"])
+    assert set(reg.loc[reg["component"].isna(), "source"]) == {"protein", "mrna"}
+    est = pd.read_parquet(b / "tables" / "estimated.parquet")
+    assert len(est) == 4 * len(cfg.time_points) and sorted(est["time"].unique()) == sorted(cfg.time_points)
+    recon = pd.read_parquet(b / "tables" / "reconstruction.parquet")
+    assert recon["reproduced"].all() and len(recon) == 4
+    kkt = pd.read_parquet(b / "tables" / "kkt_conditions.parquet")
+    assert len(kkt) == 4 and kkt["source"].notna().all()
+    ms = pd.read_parquet(b / "tables" / "multistart.parquet")
+    assert ms["selected"].sum() == 1 and int(ms.loc[ms["selected"], "start"].iloc[0]) == m["selected_start"]
+    # the selected start's parameter vector holds the workbook's α and β at the labelled positions
+    params = np.load(b / "arrays" / "multistart_params.npy")
+    long = pd.read_parquet(b / "tables" / "multistart_parameters.parquet")
+    sel = long[long["start"] == m["selected_start"]]
+    row = params[list(ms["start"]).index(m["selected_start"])]
+    np.testing.assert_array_equal(row[sel["index"].to_numpy()], sel["value"].to_numpy())
+    np.testing.assert_allclose(sel.loc[sel["parameter"] == "alpha", "value"].to_numpy(),
+                               wb["Alpha Values"]["Value"].to_numpy(), atol=1e-12)
+    series = pd.read_parquet(b / "resim" / "tf_series.parquet")
+    assert set(series["tf"]) == {"TFA", "TFB", "TFC"} and series["value"].notna().all()
+
+
+def test_zip_round_trip(results, tmp_path):
+    cfg, _ = results
+    z = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt", zip=True)
+    assert z.suffixes[-2:] == [".tfopt", ".zip"] and zipfile.is_zipfile(z)
+    rep = check_bundle(z)
+    assert rep.ok, rep.errors
+    assert check_bundle(tmp_path / "run.tfopt").ok  # the folder is kept and checks ok too
+
+
+def test_manifest_validates_and_every_file_is_hashed(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    m = _manifest(b)
+    assert validate_manifest(m, load_contract()["manifest_schema"]) == []
+    on_disk = {p.relative_to(b).as_posix() for p in b.rglob("*") if p.is_file()} - {"manifest.json"}
+    assert {f["path"] for f in m["files"]} == on_disk
+    for f in m["files"]:
+        assert f["sha256"] == _sha(b / f["path"]) and f["bytes"] == (b / f["path"]).stat().st_size, f["path"]
+
+
+def test_every_table_matches_tables_json(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    contract = load_contract()
+    m = _manifest(b)
+    tables = {f["table"]: f for f in m["files"] if f["kind"] == "table"}
+    assert set(tables) == set(contract["tables"])
+    for name, spec in contract["tables"].items():
+        schema = pq.read_schema(b / tables[name]["path"])
+        assert tables[name]["path"] == f"tables/{name}.parquet"
+        for col in spec["columns"]:
+            assert col["name"] in schema.names, (name, col["name"])
+            assert str(schema.field(col["name"]).type) == DTYPE[col["dtype"]], (name, col["name"])
+        assert tables[name]["rows"] > 0 or name == "constraint_checks", name
+
+
+def test_tampered_file_is_detected(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    target = b / "tables" / "edge_weights.parquet"
+    data = bytearray(target.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    target.write_bytes(bytes(data))
+    rep = check_bundle(b)
+    assert not rep.ok and any("edge_weights.parquet" in e and "sha256" in e for e in rep.errors)
+
+
+def test_tampered_input_copy_is_detected(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    (b / "provenance" / "inputs" / "input4.csv").write_text("Source,Target\nTFX,G1\n")
+    errors = check_bundle(b).errors
+    assert any("input4" in e for e in errors)
+
+
+def test_unlisted_and_missing_files_are_detected(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    (b / "tables" / "extra.parquet").write_bytes(b"x")
+    (b / "tables" / "metrics.parquet").unlink()
+    errors = check_bundle(b).errors
+    assert any("extra.parquet" in e and "not listed" in e for e in errors)
+    assert any("metrics.parquet" in e and "missing" in e for e in errors)
+
+
+def test_absent_table_must_be_declared_missing(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    (b / "tables" / "knockout_effects.parquet").unlink()
+    m = _manifest(b)
+    m["files"] = [f for f in m["files"] if f["path"] != "tables/knockout_effects.parquet"]
+    (b / "manifest.json").write_text(json.dumps(m))
+    assert any("knockout_effects" in e and "manifest.missing" in e for e in check_bundle(b).errors)
+    m["missing"].append({"item": "table knockout_effects", "reason": "test"})
+    (b / "manifest.json").write_text(json.dumps(m))
+    assert check_bundle(b).ok
+
+
+def test_wrong_column_is_detected(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+    edges = pq.read_table(b / "tables" / "edge_weights.parquet").rename_columns(["mrna", "kinase", "alpha"])
+    _rewrite(b, "tables/edge_weights.parquet", edges)
+    errors = check_bundle(b).errors
+    assert errors == ["table edge_weights: column tf is missing"], errors
+    # a retyped column and nulls in a non-nullable column are errors too
+    reg = pq.read_table(b / "tables" / "regulator_weights.parquet")
+    reg = reg.set_column(reg.schema.get_field_index("beta"), "beta", pa.array(["x"] * reg.num_rows))
+    _rewrite(b, "tables/regulator_weights.parquet", reg)
+    assert any("regulator_weights: column beta has dtype string" in e for e in check_bundle(b).errors)
+    ms = pq.read_table(b / "tables" / "metrics.parquet")
+    ms = ms.set_column(0, "metric", pa.array([None] * ms.num_rows, type=pa.string()))
+    _rewrite(b, "tables/metrics.parquet", ms)
+    assert any("metrics: column metric has nulls" in e for e in check_bundle(b).errors)
+
+
+def test_manifest_schema_check():
+    contract = load_contract()
+    good = json.loads((Path(__file__).parent / "data" / "bundle_manifest_minimal.json").read_text())
+    assert validate_manifest(good, contract["manifest_schema"]) == []
+    bad = dict(good)
+    del bad["producer"]
+    bad["bundle_schema"] = 1
+    bad["inputs"] = [dict(good["inputs"][0], name="input2")]
+    errors = validate_manifest(bad, contract["manifest_schema"])
+    assert any("producer" in e for e in errors) and any("bundle_schema" in e for e in errors)
+    assert any("input2" in e for e in errors)
+
+
+def test_large_inputs_are_referenced_not_copied(results, tmp_path):
+    cfg, _ = results
+    b = make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt", max_input_bytes=10)
+    m = _manifest(b)
+    assert all(i["copied"] is False and "path" not in i for i in m["inputs"])
+    assert not (b / "provenance" / "inputs").exists()
+    assert {i["name"]: i["sha256"] for i in m["inputs"]}["input1"] == _sha(cfg.input1)
+    assert sum(w["code"] == "input_not_copied" for w in m["warnings"]) == 3
+    rep = check_bundle(b)
+    assert rep.ok, rep.errors
+    assert sum("referenced by sha256" in w for w in rep.warnings) == 3
+
+
+def test_changed_inputs_leave_the_analyses_out(results, tmp_path):
+    """Analyses need the inputs the run used: changed inputs are referenced, and the analyses listed missing."""
+    import shutil
+    cfg, _ = results
+    run = tmp_path / "results"
+    shutil.copytree(cfg.results_dir, run, ignore=shutil.ignore_patterns("*.tfopt.zip"))
+    rc = json.loads((run / "run_config.json").read_text())
+    for item in rc["inputs"]:
+        item["path"] = str(tmp_path / "gone" / Path(item["path"]).name)
+    (run / "run_config.json").write_text(json.dumps(rc))
+    b = make_bundle(run, out_dir=tmp_path / "run.tfopt")
+    m = _manifest(b)
+    items = {x["item"] for x in m["missing"]}
+    assert {"resim", "table knockout_effects", "table tf_activity", "table reconstruction"} <= items
+    assert not (b / "resim").exists() and (b / "tables" / "edge_weights.parquet").exists()
+    assert check_bundle(b).ok
+
+
+def test_published_contract_matches_the_packaged_one():
+    published = ROOT / "contracts" / "tfopt" / "1.0"
+    for name in ("manifest.schema.json", "tables.json"):
+        assert (published / name).read_text() == (CONTRACT_DIR / name).read_text(), name
+
+
+def test_reading_does_not_modify_results(results, tmp_path):
+    cfg, _ = results
+    before = {p: _sha(p) for p in Path(cfg.results_dir).rglob("*") if p.is_file()}
+    make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt", zip=True)
+    after = {p: _sha(p) for p in Path(cfg.results_dir).rglob("*") if p.is_file()}
+    assert before == after
+
+
+def test_existing_bundle_folder_is_not_overwritten(results, tmp_path):
+    cfg, _ = results
+    (tmp_path / "run.tfopt").mkdir()
+    with pytest.raises(FileExistsError):
+        make_bundle(cfg.results_dir, out_dir=tmp_path / "run.tfopt")
+
+
+def test_every_run_writes_a_bundle(results):
+    cfg, result = results
+    bundle = cfg.results_dir / f"{cfg.results_dir.name}.tfopt.zip"
+    assert result.bundle == bundle and bundle.exists()
+    assert not (cfg.results_dir / f"{cfg.results_dir.name}.tfopt").exists()
+    rep = check_bundle(bundle)
+    assert rep.ok, rep.errors
+
+
+def test_cli_bundle_and_check(results, tmp_path, capsys):
+    from tfopt.cli import main
+    cfg, _ = results
+    out = tmp_path / "cli.tfopt"
+    assert main(["bundle", str(cfg.results_dir), "--out", str(out)]) == 0
+    assert main(["bundle", "--check", str(out)]) == 0
+    assert "ok" in capsys.readouterr().out
+    (out / "tables" / "metrics.parquet").write_bytes(b"changed")
+    assert main(["bundle", "--check", str(out)]) == 1
+
+
+def test_contract_is_generated_by_the_tool_and_documented():
+    spec = importlib.util.spec_from_file_location("build_contract", ROOT / "tools" / "build_contract.py")
+    bc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bc)
+    assert json.loads((CONTRACT_DIR / "tables.json").read_text()) == bc.TABLES_JSON
+    assert json.loads((CONTRACT_DIR / "manifest.schema.json").read_text()) == bc.MANIFEST_SCHEMA
+    page = (ROOT / "docs" / "Documentation" / "bundle.md").read_text()
+    generated = page[page.index(bc.BEGIN) + len(bc.BEGIN):page.index(bc.END)]
+    assert generated.strip() == bc.tables_markdown(load_contract()).strip(), "run tools/build_contract.py"

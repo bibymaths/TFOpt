@@ -587,15 +587,11 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
         create_report(out_dir)
     bundle_path = None
     if c.bundle:
-        try:
-            from tfopt.bundle import make_bundle
-        except ImportError:  # the bundle module arrives with the run-bundle feature
-            make_bundle = None
-        if make_bundle is not None:
-            folder = out_dir / f'{out_dir.name}.tfopt'
-            bundle_path = make_bundle(out_dir, out_dir=folder, zip=True)
-            shutil.rmtree(folder)
-            logger.info(f'Run bundle: {bundle_path}')
+        from tfopt.bundle import make_bundle
+        folder = out_dir / f'{out_dir.name}.tfopt'
+        bundle_path = make_bundle(out_dir, out_dir=folder, zip=True)
+        shutil.rmtree(folder)
+        logger.info(f'Run bundle: {bundle_path}')
     logger.info(f'[Local] Report & Results {out_dir}')
     return RunResult(config=c, results_dir=out_dir, workbook=workbook, best_objective=float(result.fun),
                      selected_start=selected, success=bool(result.success),
