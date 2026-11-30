@@ -87,6 +87,10 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Packaging and dependencies for 0.2.0: BSD-3-Clause, PyArrow, publish environment
 - Run bundles: tfopt.bundle and the contract tfopt/1.0 (KinOpt 0.11 parity)
 - The guided GUI tfopt-app replaces the Streamlit dashboard (KinOpt 0.11 parity)
+- Clean exit for the console commands (KinOpt 0.11.0 parity)
+- Warn when no start passes the acceptance rule (KinOpt 0.11.0 parity)
+- Prediction check: flag targets with a negative summed prediction (KinOpt 0.11.0 parity)
+- Tfopt-app --config, and the prediction check in the results (KinOpt 0.11.0 parity)
 
 ### Removed
 
@@ -124,4 +128,6 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Format YAML and Python files: standardize spacing and remove unnecessary newlines for improved readability
 - Release tooling for 0.2.0, as KinOpt: workflows, check-release, metadata, notes
 - **release:** Changelog for 0.2.0
+- **release:** Changelog for 0.2.0 (regenerated)
+- Release notes 0.2.0: prediction check, no-accepted warning, app --config, clean exit
 
