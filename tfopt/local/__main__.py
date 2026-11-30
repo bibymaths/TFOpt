@@ -29,8 +29,8 @@ def main():
     lb, ub, loss_type = parse_args()
 
     # STEP 1: Load and filter the data.
-    gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map = \
-        load_and_filter_data()
+    gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map, \
+        tf_sources = load_and_filter_data(with_sources=True)
 
     # logger.info(f"Names of mRNAs: {gene_ids}")
     # logger.info(f"Names of TFs: {tf_ids}")
@@ -105,7 +105,7 @@ def main():
 
     # Save results to Excel.
     save_results_to_excel(gene_ids, tf_ids, final_alpha, final_beta, psite_labels_arr, expression_matrix,
-                          predictions, result.fun, reg_map)
+                          predictions, result.fun, reg_map, tf_sources=tf_sources)
 
     # Generate plots.
     plotter = Plotter(OUT_FILE, OUT_DIR)

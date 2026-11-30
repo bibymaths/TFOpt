@@ -29,7 +29,7 @@ For production, supply a TOML configuration: `python -m tfopt.local --conf /path
 
 ## Inputs and outputs
 
-- `input1`: TF signals, columns `GeneID`, `Psite`, then numeric time series. Legacy behavior treats the first S_/T_/Y_ row for each TF as its protein proxy, and subsequent rows as phosphosite signals. Fourteen or more time columns drop the first five. Missing TF signals may fall back to matching mRNA rows. See the input tutorial before preparing biological data.
+- `input1`: TF signals, columns `GeneID`, `Psite`, then numeric time series. The empty-Psite row is the TF's protein series and S_/T_/Y_ rows are its phosphosites. A TF without a protein row falls back to its input3 mRNA (logged); a TF with neither is excluded. Columns are matched to the RNA times by actual time (`ms_time_points`). See docs/Documentation/tfopt/tf_series.md. See the input tutorial before preparing biological data.
 - `input3`: mRNA, `GeneID` and numeric time columns.
 - `input4`: `Source` TF and `Target` gene edges.
 

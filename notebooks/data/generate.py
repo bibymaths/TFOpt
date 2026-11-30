@@ -13,7 +13,7 @@ def generate(directory=None):
     rows=[]
     for tf,indices in [('TF0',[0]),('TF1',[1,2]),('TF2',[3,4,5])]:
         for k,idx in enumerate(indices):
-            rows.append([tf, 'S_protein' if k==0 else f'S_{k}', *signals[idx]])
+            rows.append([tf, '' if k==0 else f'S_{k}', *signals[idx]])  # empty Psite: protein row (T6)
     pd.DataFrame(rows,columns=['GeneID','Psite',*times]).to_csv(root/'input1.csv',index=False)
     effects=np.stack([signals[0],1.2*signals[1]-.2*signals[2],.2*signals[3]+.3*signals[4]+.5*signals[5]])
     mapping={'G0':['TF0'],'G1':['TF1'],'G2':['TF2'],'G3':['TF0','TF1'],'G4':['TF0','TF1','TF2']}

@@ -12,7 +12,8 @@ def save_results_to_excel(
         expression_matrix, predictions,
         objective_value,
         reg_map,
-        filename=OUT_FILE
+        filename=OUT_FILE,
+        tf_sources=None,
 ):
     """
     Save the optimization results to an Excel file.
@@ -28,6 +29,8 @@ def save_results_to_excel(
         objective_value (float): Objective value from optimization.
         reg_map (dict): Mapping of genes to regulators.
         filename (str): Path to the output Excel file.
+        tf_sources (dict, optional): TF -> series behind its TF-level beta ("protein" | "mrna" | "first_site").
+            When given, the Beta sheet gets a "Source" column: that value on the TF-level row, "site" on site rows.
     """
     # --- Alpha Values ---
     alpha_rows = []
@@ -43,10 +46,11 @@ def save_results_to_excel(
     beta_rows = []
     for i, tf in enumerate(tf_ids):
         beta_vec = final_beta[i]
-        beta_rows.append([tf, "", beta_vec[0]])  # Protein beta
+        tf_level = [] if tf_sources is None else [tf_sources[tf]]
+        beta_rows.append([tf, "", beta_vec[0], *tf_level])  # TF-level beta (base series X_i)
         for j in range(1, len(beta_vec)):
-            beta_rows.append([tf, psite_labels_arr[i][j - 1], beta_vec[j]])
-    df_beta = pd.DataFrame(beta_rows, columns=["TF", "PSite", "Value"])
+            beta_rows.append([tf, psite_labels_arr[i][j - 1], beta_vec[j], *([] if tf_sources is None else ["site"])])
+    df_beta = pd.DataFrame(beta_rows, columns=["TF", "PSite", "Value", *([] if tf_sources is None else ["Source"])])
 
     # --- Residuals ---
     residuals = expression_matrix - predictions

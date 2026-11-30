@@ -2,9 +2,14 @@ from tfopt.local.optcon.construct import build_fixed_arrays
 from tfopt.local.utils.iodata import load_regulation, load_expression_data, load_tf_protein_data
 
 
-def load_and_filter_data():
+def load_and_filter_data(*, input1=None, input3=None, input4=None, source=None, ms_time_points=None,
+                         rna_time_points=None, alignment=None, with_sources=False):
     """
     Load and filter data for the optimization problem.
+
+    Keyword arguments override the configured inputs and series settings (processing/tfseries.py). TFs without a
+    base series are dropped with their edges, and every mRNA fallback and dropped edge is logged (T6).
+    With ``with_sources`` a tenth element is returned: TF -> "protein" | "mrna" | "first_site".
 
     Returns:
         - gene_ids (list): List of gene IDs.
@@ -17,9 +22,16 @@ def load_and_filter_data():
         - tf_time_cols (list): Time columns for TF data.
         - reg_map (dict): Regulation map, mapping gene IDs to their regulators.
     """
-    gene_ids, expr_matrix, expr_time_cols = load_expression_data()
-    tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols = load_tf_protein_data()
-    reg_map = load_regulation()
+    from processing.tfseries import log_tf_sources
+    gene_ids, expr_matrix, expr_time_cols = load_expression_data(*([] if input3 is None else [input3]))
+    series = load_tf_protein_data(*([] if input1 is None else [input1]), expression_file=input3, source=source,
+                                  ms_time_points=ms_time_points, rna_time_points=rna_time_points,
+                                  alignment=alignment, return_series=True)
+    tf_ids, tf_protein, tf_psite_data, tf_psite_labels = series.tf_ids, series.protein, series.sites, series.labels
+    tf_time_cols = list(expr_time_cols)
+    reg_map = load_regulation(*([] if input4 is None else [input4]))
+    targets = set(gene_ids)
+    log_tf_sources(series, {gene: tfs for gene, tfs in reg_map.items() if gene in targets})
 
     # Filter genes: only keep those with at least one regulator.
     filtered_indices = [i for i, gene in enumerate(gene_ids) if any(tf in tf_ids for tf in reg_map.get(gene, []))]
@@ -42,7 +54,11 @@ def load_and_filter_data():
     tf_psite_data = {tf: tf_psite_data[tf] for tf in tf_ids}
     tf_psite_labels = {tf: tf_psite_labels[tf] for tf in tf_ids}
 
-    return gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map
+    result = (gene_ids, expr_matrix, expr_time_cols, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols,
+              reg_map)
+    if with_sources:
+        return (*result, {tf: series.sources[tf] for tf in tf_ids})
+    return result
 
 
 def prepare_data(gene_ids, expr_matrix, tf_ids, tf_protein, tf_psite_data, tf_psite_labels, tf_time_cols, reg_map):

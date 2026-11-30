@@ -122,6 +122,12 @@ def load_workbook(source, time_points=None):
     beta['PSite'] = beta['PSite'].fillna('').astype(str).str.strip()
     if beta.duplicated(['TF', 'PSite']).any():
         raise ValueError('Beta Values: ambiguous duplicate TF/PSite')
+    if 'Source' in beta.columns:  # T6: the series behind each TF-level beta
+        beta['Source'] = beta['Source'].fillna('').astype(str).str.strip()
+        tf_level = beta['PSite'] == ''
+        if not beta.loc[tf_level, 'Source'].isin(['protein', 'mrna', 'first_site']).all() \
+                or not beta.loc[~tf_level, 'Source'].isin(['site', '']).all():
+            raise ValueError('Beta Values: Source must be protein|mrna|first_site on TF rows and site on site rows')
     for name, frame in [('Alpha Values', alpha), ('Beta Values', beta)]:
         frame['Value'] = pd.to_numeric(frame['Value'], errors='raise')
         if not np.isfinite(frame['Value']).all():
@@ -143,8 +149,69 @@ def load_workbook(source, time_points=None):
     return Workbook(alpha, beta, obs, est, metrics, times)
 
 
+def workbook_signals(input1, beta, observed, rna_times, input3=None, ms_time_points=None, alignment='by_time'):
+    """Signals named by a workbook's Beta "Source" column (T6): the series the optimizer actually used.
+
+    Source "protein": the TF's input1 protein row (empty Psite); "mrna": its input3 row (the Observed row when no
+    input3 is given); "first_site": its first S_/T_/Y_ input1 row (legacy control); site rows: their own input1 row.
+    input1 series are taken at the RNA times by actual time (processing.tfseries.align_to_rna). Missing vectors stay
+    unavailable; without input1 nothing is reconstructed.
+    """
+    from processing.tfseries import DEFAULT_MS_TIME_POINTS, align_to_rna
+    if input1 is None:
+        return {}, {}
+    raw = read_table(input1)
+    require_columns(raw, ['GeneID', 'Psite'], 'input1')
+    columns = [c for c in raw.columns if c not in ('GeneID', 'Psite')]
+    if not columns:
+        raise ValueError('input1 has no time-series columns')
+    ms = DEFAULT_MS_TIME_POINTS if ms_time_points is None else ms_time_points
+    if raw['GeneID'].isna().any() or raw['GeneID'].astype(str).str.strip().eq('').any():
+        raise ValueError('input1 has a missing TF identifier')
+    raw['GeneID'] = raw['GeneID'].astype(str).str.strip()
+    raw['Psite'] = raw['Psite'].fillna('').astype(str).str.strip()
+    if raw.duplicated(['GeneID', 'Psite']).any():
+        raise ValueError('input1 contains ambiguous duplicate signals')
+    values = raw[columns].apply(pd.to_numeric, errors='coerce').to_numpy(dtype=float)
+    aligned = align_to_rna(np.nan_to_num(values, nan=0.0), ms, rna_times, alignment)
+    aligned[~np.isfinite(values).all(axis=1)] = np.nan
+    rows = {(g, p): k for k, (g, p) in enumerate(zip(raw['GeneID'], raw['Psite']))}
+    first = {}
+    for k, (g, p) in enumerate(zip(raw['GeneID'], raw['Psite'])):
+        if p.startswith(('S_', 'T_', 'Y_')):
+            first.setdefault(g, k)
+    rna = observed if input3 is None else identifiers(read_table(input3), ['GeneID'], 'input3').set_index('GeneID')
+    vectors, sources = {}, {}
+    for row in beta.itertuples(index=False):
+        tf, site, kind = row.TF, row.PSite, getattr(row, 'Source', None)
+        vector, label = None, None
+        if site != '':
+            if (tf, site) in rows:
+                vector, label = aligned[rows[(tf, site)]], 'input1 phosphosite'
+        elif kind == 'protein':
+            if (tf, '') in rows:
+                vector, label = aligned[rows[(tf, '')]], 'input1 protein'
+        elif kind == 'mrna':
+            if tf in rna.index:
+                vector = pd.to_numeric(rna.loc[tf], errors='coerce').to_numpy(dtype=float)[:len(rna_times)]
+                label = 'input3 mRNA fallback' if input3 is not None else 'Observed mRNA fallback'
+        elif kind == 'first_site':
+            if tf in first:
+                vector, label = aligned[first[tf]], 'input1 first phosphosite (legacy_first_site)'
+        else:
+            raise ValueError(f'{tf}: unknown Beta Source {kind!r}')
+        if label is not None:
+            sources[(tf, site)] = label
+        if vector is not None and len(vector) == len(rna_times) and np.isfinite(vector).all():
+            vectors[(tf, site)] = vector
+    return vectors, sources
+
+
 def legacy_signals(input1, observed, n_time, input3=None):
     """Reproduce first-accepted-row protein proxy, five-column drop and RNA fallback.
+
+    Used only for workbooks without a Beta "Source" column (written before T6, e.g. the shipped workbook), which
+    were fitted with this loader (KNOWN_ISSUES T6/T6c). Newer workbooks use ``workbook_signals``.
 
     No input1 means source selection is unknown: even a matching observed mRNA
     cannot then be assumed to be the original TF signal. Missing vectors remain

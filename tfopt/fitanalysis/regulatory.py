@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.integrate import trapezoid
-from .workbook import Workbook, legacy_signals
+from .workbook import Workbook, legacy_signals, workbook_signals
 
 
 def auc(values, times):
@@ -60,19 +60,31 @@ class Analysis:
 
 
 def analyze(workbook, input1=None, input3=None, *, lower_bound=-4., upper_bound=4.,
-            bound_tol=1e-6, n_early=3, n_late=3, renormalize=False):
+            bound_tol=1e-6, n_early=3, n_late=3, renormalize=False, ms_time_points=None, ms_alignment='by_time'):
     """Decompose signed signals; withhold reconstruction/KO for incomplete targets.
 
     AUCs use actual minutes. Dominance uses integrated absolute contributions,
     never signed cancellation; an all-zero signal has no dominant regulator.
     Delta AUC means baseline minus removal, after clipping in both cases.
+    Signals follow the workbook's Beta "Source" column when present (T6; input1 series on ``ms_time_points``,
+    default: the configured grid); older workbooks use the legacy loader rules.
     """
     if not np.isfinite([lower_bound, upper_bound, bound_tol]).all() or lower_bound > upper_bound or bound_tol < 0:
         raise ValueError('Finite ordered beta bounds and nonnegative tolerance are required')
     times = workbook.times
     n_time = len(times)
     win = windows(n_time, n_early, n_late)
-    vectors, source = legacy_signals(input1, workbook.observed, n_time, input3)
+    if 'Source' in workbook.beta.columns:
+        if ms_time_points is None:
+            from .workbook import analysis_config
+            try:
+                ms_time_points = analysis_config().get('ms_time_points')
+            except OSError:
+                ms_time_points = None
+        vectors, source = workbook_signals(input1, workbook.beta, workbook.observed, times, input3,
+                                           ms_time_points, ms_alignment)
+    else:
+        vectors, source = legacy_signals(input1, workbook.observed, n_time, input3)
     warnings = []
     if input1 is None:
         warnings.append('No input1 supplied: fitted signal reconstruction and knockout analysis are unavailable; workbook estimates remain available.')

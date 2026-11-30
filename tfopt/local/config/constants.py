@@ -36,6 +36,15 @@ TIME_POINTS = np.asarray(
     _CFG.get("time_points", [4, 8, 15, 30, 60, 120, 240, 480, 960]),
     dtype=float,
 )
+# MS grid of input1's columns (T6c): input1 series are taken at TIME_POINTS by actual time, never by position.
+MS_TIME_POINTS = np.asarray(
+    _CFG.get("ms_time_points", [0.0, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 60.0, 120.0, 240.0, 480.0, 960.0]),
+    dtype=float,
+)
+# T6: base series X_i of each TF ("protein_then_mrna" | "mrna" | "legacy_first_site") and MS->RNA alignment
+# ("by_time" | "legacy_position"). See processing/tfseries.py.
+TF_PROTEIN_SOURCE = str(_CFG.get("tf_protein_source", "protein_then_mrna"))
+MS_ALIGNMENT = str(_CFG.get("ms_alignment", "by_time"))
 
 
 def parse_args():
