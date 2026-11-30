@@ -129,7 +129,8 @@ def main():
                                 loss_type if loss_type < 5 else 0))
     diagnostics = {"data_fitting_loss": data_loss, "regularization_loss": result.fun-data_loss,
                    "constraint_penalty": 0., "total_penalized_objective": result.penalized_fun,
-                   "success": result.success, "message": result.message,
+                   "success": result.success, "accepted": getattr(result, "accepted", None),
+                   "message": result.message,
                    "constraint_violation": result.constr_violation, "method": result.method, **metrics}
     from tfopt.local.optcon.feasibility import ParameterGeometry
     from tfopt.optimality.KKT import diagnostics as optimality_diagnostics

@@ -103,6 +103,7 @@ def export_multistart_results(results):
             "runtime_s": getattr(r, "runtime_s", np.nan),
             "final_error": getattr(r, "final_error", np.nan),
             "feasible": getattr(r, "feasible", False),
+            "accepted": getattr(r, "accepted", False),
             "seed": getattr(r, "seed", None),
         })
     return pd.DataFrame(rows)

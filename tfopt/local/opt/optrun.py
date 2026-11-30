@@ -15,12 +15,23 @@ def _get_constraint_violation(res):
     return float(getattr(res, 'constr_violation', np.inf))
 
 
-def _result_sort_key(res):
+ACCEPTANCE_TOL = 1e-10
+
+
+def _is_accepted(res, acceptance_tol=ACCEPTANCE_TOL):
+    """Accepted start: success = True and measured constraint residual <= acceptance_tol (DECISIONS_T6 4)."""
+    violation = _get_constraint_violation(res)
+    return bool(getattr(res, 'success', False)) and np.isfinite(violation) and violation <= acceptance_tol
+
+
+def _result_sort_key(res, acceptance_tol=ACCEPTANCE_TOL):
+    """Accepted starts first, ranked by objective; then the rest (feasible first, success, quality)."""
+    accepted = _is_accepted(res, acceptance_tol)
     feasible = bool(getattr(res, 'feasible', _get_constraint_violation(res) <= 1e-8))
     violation = _get_constraint_violation(res)
     objective = float(res.fun) if np.isfinite(res.fun) else np.inf
     quality = (objective, violation) if feasible else (violation, objective)
-    return (not feasible, not bool(getattr(res,'success',False)), *quality,
+    return (not accepted, not feasible, not bool(getattr(res,'success',False)), *quality,
             float(getattr(res,'runtime_s',np.inf)))
 
 
@@ -57,6 +68,7 @@ class MultiStartConfig:
     tol: float = 1e-7
     feasibility_tol: float = 1e-8
     allow_nonsmooth: bool = False
+    acceptance_tol: float = ACCEPTANCE_TOL
 
 
 class _Engine:
@@ -169,14 +181,17 @@ def run_optimizer_multistart(x0,bounds,lin_cons,expression_matrix,regulators,tf_
         if run_optimizer_func is run_optimizer:
             return run_optimizer_func(value,bounds,lin_cons,*args,_engine=engine)
         return run_optimizer_func(value,bounds,lin_cons,*args)
+    key=lambda res: _result_sort_key(res, cfg.acceptance_tol)
     results=[]
     for i,value in enumerate(starts):
         result=solve(value);result.start_id=i;result.start_x0=value;result.seed=cfg.seed+i
+        result.accepted=_is_accepted(result, cfg.acceptance_tol)
         results.append(result)
-    results.sort(key=_result_sort_key)
+    results.sort(key=key)
     best=results[0]
     if polish:
         candidate=solve(best.x)
         candidate.start_id=best.start_id;candidate.seed=best.seed;candidate.start_x0=best.x
-        best=min((best,candidate),key=_result_sort_key)
+        candidate.accepted=_is_accepted(candidate, cfg.acceptance_tol)
+        best=min((best,candidate),key=key)
     return best,results

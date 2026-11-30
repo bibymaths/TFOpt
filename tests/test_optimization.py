@@ -89,3 +89,24 @@ def test_lbfgsb_recovers_from_collapsed_alpha_stick(maxiter):
         assert result.success and result.fun < 1e-10, result
         assert result.projected_gradient_inf <= 1e-7
         assert 'after projected-gradient refinement' in result.message
+
+
+def test_multistart_accepts_only_success_within_1e10():
+    """DECISIONS_T6 4: feasible starts rank by objective; only success=True with residual <= 1e-10 is accepted."""
+    from tfopt.local.opt.optrun import _result_sort_key
+    unsuccessful = SimpleNamespace(feasible=True, success=False, constr_violation=0., fun=0.001, runtime_s=0.)
+    loose = SimpleNamespace(feasible=True, success=True, constr_violation=5e-9, fun=0.01, runtime_s=0.)
+    accepted = SimpleNamespace(feasible=True, success=True, constr_violation=1e-12, fun=0.5, runtime_s=0.)
+    accepted_better = SimpleNamespace(feasible=True, success=True, constr_violation=1e-11, fun=0.2, runtime_s=9.)
+    order = sorted([unsuccessful, loose, accepted, accepted_better], key=_result_sort_key)
+    assert order[:2] == [accepted_better, accepted]
+    assert MultiStartConfig().acceptance_tol == 1e-10
+
+
+def test_multistart_marks_accepted_starts(problem):
+    p = problem
+    best, rows = run_optimizer_multistart(p['x0'], p['bounds'], p['cons'], *p['args'],
+                                          cfg=MultiStartConfig(n_starts=2, seed=3))
+    assert all(hasattr(r, 'accepted') for r in rows) and best.accepted
+    from tfopt.local.exporter.sheetutils import export_multistart_results
+    assert 'accepted' in export_multistart_results(rows).columns
