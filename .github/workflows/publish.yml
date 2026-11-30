@@ -1,0 +1,102 @@
+# Publish a release when a vX.Y.Z tag is pushed. Nothing is released unless the tag, pixi.toml, pyproject.toml,
+# CITATION.cff, .zenodo.json, the changelog and release-notes/<tag>.md agree, and the tests, the docs build and the
+# package build pass.
+#   release: GitHub release with the notes, source archives, sdist and wheel, CITATION.cff and SHA256SUMS. Zenodo
+#            archives it and mints a DOI (Zenodo's GitHub integration; metadata in .zenodo.json).
+#   pypi:    uploads the sdist and wheel to PyPI as `tfopt`, by trusted publishing (OIDC) from the GitHub
+#            environment `pypi`; no token is stored in the repository.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Check, test and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: prefix-dev/setup-pixi@v0.8.8
+        with:
+          pixi-version: latest
+          cache: true
+          environments: dev docs publish
+
+      - name: Versions, changelog and release notes agree
+        run: pixi run -e dev python tools/check_release.py "$GITHUB_REF_NAME"
+
+      - name: Import check
+        run: pixi run -e dev check-import
+
+      - name: Tests
+        run: pixi run -e dev test
+
+      - name: Docs build
+        run: pixi run -e docs docs-build
+
+      - name: Build the package (sdist and wheel)
+        run: pixi run -e publish build-package
+
+      - name: Check the package
+        run: |
+          pixi run -e publish twine check dist/*
+          python3 -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install --quiet dist/*.whl
+          cd /tmp && /tmp/smoke/bin/tfopt --version
+          /tmp/smoke/bin/tfopt example /tmp/smoke-project
+          /tmp/smoke/bin/tfopt validate --config /tmp/smoke-project/config.toml
+
+      - name: Keep the distributions for the PyPI job
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Assemble release assets
+        run: |
+          name="TFOpt-${GITHUB_REF_NAME}"
+          mkdir -p release_assets
+          git archive --format=tar.gz --prefix="$name/" -o "release_assets/$name.tar.gz" "$GITHUB_REF_NAME"
+          git archive --format=zip --prefix="$name/" -o "release_assets/$name.zip" "$GITHUB_REF_NAME"
+          cp CITATION.cff "release-notes/${GITHUB_REF_NAME}.md" dist/* release_assets/
+          (cd release_assets && sha256sum * > SHA256SUMS)
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=()
+          [[ "$GITHUB_REF_NAME" == *-* ]] && pre=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" release_assets/* \
+            --title "TFOpt ${GITHUB_REF_NAME#v}" \
+            --notes-file "release-notes/${GITHUB_REF_NAME}.md" \
+            --verify-tag "${pre[@]}"
+
+  pypi:
+    name: Publish to PyPI
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/tfopt
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Upload to PyPI (trusted publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1

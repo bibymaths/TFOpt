@@ -1,6 +1,13 @@
 cff-version: 1.2.0
-message: "Please acknowledge both contributors when using TFOpt; no archival DOI is assigned here."
-title: "TFOpt: Transcription Factor Optimization Framework"
+message: If you use TFOpt in your research, please cite it using this metadata.
+title: "TFOpt: optimization-based estimation of transcription-factor contributions to mRNA time-series expression"
+abstract: >-
+  TFOpt estimates how much each transcription factor (TF) contributes to the expression of its target
+  mRNAs over time. For every target it fits the weights of its TFs (alpha, summing to one per target),
+  and for every TF how its protein and phosphosite series combine into its activity (beta, summing to
+  one per TF), by constrained optimization (SciPy SLSQP with exact constraints and analytic JAX
+  gradients, seeded multistart, KKT diagnostics). Originally developed by Philomina Lillie Normann and
+  subsequently extended and refined by Abhinav Mishra.
 type: software
 authors:
   - family-names: Normann
@@ -9,5 +16,22 @@ authors:
   - family-names: Mishra
     given-names: Abhinav
     orcid: "https://orcid.org/0009-0005-3179-7408"
+version: "0.2.0"
+license: BSD-3-Clause
 repository-code: "https://github.com/bibymaths/TFOpt"
-abstract: "Transcription-factor contributions to mRNA time-series expression, originally developed by Philomina Lillie Normann and subsequently extended and refined by Abhinav Mishra."
+url: "https://bibymaths.github.io/TFOpt/"
+keywords:
+  - transcription factor
+  - gene regulation
+  - time series
+  - constrained optimization
+  - systems biology
+  - Python
+references:
+  - type: software
+    title: "phoskintime: ODE-based modeling of phosphorylation kinetics and transcriptional time-series"
+    authors:
+      - family-names: Mishra
+        given-names: Abhinav
+        orcid: "https://orcid.org/0009-0005-3179-7408"
+    repository-code: "https://github.com/bibymaths/phoskintime"

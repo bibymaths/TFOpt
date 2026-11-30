@@ -30,12 +30,14 @@ def test_contributor_metadata_consistency():
             if line.strip() and not line.lstrip().startswith('#')]
     assert any('@bibymaths' in line.split() for line in owners)
     # Every author of CITATION.cff is credited by full name in the other attribution metadata.
-    import re
-    given=re.findall(r'given-names:\s*"?([^"\n]+?)"?\s*$',citation,re.M)
-    family=re.findall(r'family-names:\s*"?([^"\n]+?)"?\s*$',citation,re.M)
-    authors=[f'{g} {f}' for f,g in zip(family,given)]
+    yaml=pytest.importorskip('yaml')
+    authors=[f"{a['given-names']} {a['family-names']}" for a in yaml.safe_load(citation)['authors']]
     assert authors==['Philomina Lillie Normann','Abhinav Mishra'],authors
-    for name in ['pyproject.toml','pixi.toml','mkdocs.yml','README.md']:
+    cff=yaml.safe_load(citation)['authors']
+    import json
+    creators=[c['name'] for c in json.loads((ROOT/'.zenodo.json').read_text())['creators']]
+    assert creators==[f"{a['family-names']}, {a['given-names']}" for a in cff],creators   # Zenodo's name format
+    for name in ['pyproject.toml','pixi.toml','zensical.toml','README.md']:
         text=(ROOT/name).read_text()
         for author in authors:
             assert author in text,(name,author)
@@ -46,7 +48,8 @@ def test_root_cleanup_and_no_legacy_runtime_imports():
         assert not (ROOT/name).exists(),name
     forbidden={'phoskintime','kinopt','common','pymoo','qdax','protwise','networkmodel'}
     assert not (ROOT/'scripts').exists()          # absorbed into tfopt.analysis and the tfopt command
-    for folder in ['app','tfopt','processing','config']:
+    assert not (ROOT/'app').exists()              # the Streamlit dashboard is replaced by tfopt-app (tfopt.app)
+    for folder in ['tfopt','processing','config']:
         for path in (ROOT/folder).rglob('*.py'):
             for node in ast.walk(ast.parse(path.read_text())):
                 imports=[n.name for n in node.names] if isinstance(node,ast.Import) else [node.module or ''] if isinstance(node,ast.ImportFrom) else []

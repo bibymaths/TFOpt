@@ -1,14 +1,90 @@
-# Local-only history rendering: no GitHub API enrichment.
+# git-cliff configuration for TFOpt: changelog grouped by version, then by kind of change.
+# Generate with `pixi run changelog` (writes docs/CHANGELOG.md).
+#
+# The history mixes plain imperative messages ("Add ...", "Fix ...", "Refactor ...", "added
+# docstrings ...") with Conventional Commits ("feat: ...", "fix: ..."). Conventional commits are
+# parsed (the type picks the group, the scope is shown in bold); the others are grouped by their
+# leading verb and keywords. Only the first line of each message is used.
+
 [changelog]
-header = "# Changelog\n\n"
+header = """
+# Changelog
+
+All notable changes to **TFOpt** are documented here. Release notes for users are in
+[`release-notes/`](https://github.com/bibymaths/TFOpt/tree/main/release-notes).
+
+This changelog is generated from the Git history with [git-cliff](https://git-cliff.org).
+
+"""
 body = """
-{% if version %}## {{ version }}{% else %}## Unreleased{% endif %}
+{% if version %}\
+## {{ version | trim_start_matches(pat="v") }} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## Unreleased
+{% endif %}\
+{%- for group, commits in commits | group_by(attribute="group") %}
+
+### {{ group | striptags | trim }}
 {% for commit in commits %}
-- {{ commit.message | split(pat="\n") | first }}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
+{{ commit.message | split(pat="\n") | first | trim | trim_end_matches(pat=":") | upper_first }}\
+{% if commit.breaking %} (**breaking**){% endif %}\
+{% endfor %}\
 {% endfor %}
+
 """
 trim = true
+footer = ""
+# trim removes each release's trailing blank line; put one back between releases
+postprocessors = [{ pattern = '^(## \d)', replace = "\n${1}" }]
+
 [git]
-conventional_commits = false
+conventional_commits = true
 filter_unconventional = false
-sort_commits = "newest"
+split_commits = false
+protect_breaking_commits = true
+filter_commits = false
+tag_pattern = "v[0-9].*"
+sort_commits = "oldest"
+topo_order = false
+
+commit_preprocessors = [
+  # Bracketed issue URLs from the PhosKinTime era would render as broken Markdown link references.
+  { pattern = "\\[https://github\\.com/bibymaths/phoskintime/issues/([0-9]+)\\]", replace = "(phoskintime#$1)" },
+  { pattern = "^\\[bibymaths/phoskintime#([0-9]+)\\]\\s*", replace = "" },
+  { pattern = "^Populate with repo files:?", replace = "Initialize the repository from PhosKinTime" },
+  # Config section names such as [kinopt] would render as link references.
+  { pattern = "\\[(tfopt|paths)([^\\]]*)\\]( [a-z_]+)?", replace = "`[$1$2]$3`" },
+  # Trailers are not part of the changelog line.
+  { pattern = "\\n\\s*Co-Authored-By:.*", replace = "" },
+]
+
+commit_parsers = [
+  # Every pattern matches the whole first line: git-cliff applies the regex again to the matched text when
+  # it builds the group name, so a partial match leaves the rest of the word in the heading.
+  { message = "^Merge (pull request|branch).*", skip = true },
+
+  # Conventional Commits (type in any case)
+  { message = "(?i)^feat.*", group = "<!-- 0 -->Added" },
+  { message = "(?i)^fix.*", group = "<!-- 1 -->Fixed" },
+  { message = "(?i)^perf.*", group = "<!-- 4 -->Performance" },
+  { message = "(?i)^refactor.*", group = "<!-- 2 -->Changed" },
+  { message = "(?i)^docs.*", group = "<!-- 5 -->Documentation" },
+  { message = "(?i)^test.*", group = "<!-- 6 -->Tests" },
+  { message = "(?i)^(build|ci|chore|release).*", group = "<!-- 7 -->Build and maintenance" },
+
+  # Plain messages from the earlier history
+  { message = "(?i)^(format|clean up).*|^.*formatting.*", group = "<!-- 7 -->Build and maintenance" },
+  { message = "(?i)^.*(powell|julia|threading).*", group = "<!-- 2 -->Changed" },
+  { message = "(?i)^(enhance documentation|added docstrings|updated metadata).*|^.*(readme|changelog|mkdocs).*", group = "<!-- 5 -->Documentation" },
+  { message = "^Remove .*", group = "<!-- 3 -->Removed" },
+  { message = "(?i)^(fix|fixed)\\b.*|^.*(FIXED|silly mistake|minor fix).*|^(Raise|Rank) .*", group = "<!-- 1 -->Fixed" },
+  { message = "(?i)^.*(numba|caching).*", group = "<!-- 4 -->Performance" },
+  { message = "(?i)^(add|added|integrated|initialize|introduce)\\b.*", group = "<!-- 0 -->Added" },
+  { message = ".*", group = "<!-- 2 -->Changed" },
+]
+
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = true
+initial_tag = "v0.9.0"
