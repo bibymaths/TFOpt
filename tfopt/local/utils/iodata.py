@@ -1,7 +1,7 @@
 import os, re, shutil
 import pandas as pd
 import numpy as np
-from tfopt.local.config.constants import INPUT3, INPUT1, INPUT4
+from tfopt.local.config import constants as _constants  # settings are read on use, not at import
 
 
 def min_max_normalize(df, custom_max=None):
@@ -32,7 +32,7 @@ def min_max_normalize(df, custom_max=None):
     return df
 
 
-def load_expression_data(filename=INPUT3):
+def load_expression_data(filename=None):
     """
     Loads gene expression (mRNA) data.
 
@@ -44,7 +44,7 @@ def load_expression_data(filename=INPUT3):
         - expression_matrix: Matrix of gene expression data (numpy array).
         - time_cols: List of time columns (excluding "GeneID").
     """
-    df = pd.read_csv(filename)
+    df = pd.read_csv(_constants.INPUT3 if filename is None else filename)
     from processing.cleanup import validate_timeseries
     validate_timeseries(df, ["GeneID"])
     # Normalize for high unscaled variability
@@ -56,7 +56,7 @@ def load_expression_data(filename=INPUT3):
     return gene_ids, expression_matrix, time_cols
 
 
-def load_tf_protein_data(filename=INPUT1, *, expression_file=None, source=None, ms_time_points=None,
+def load_tf_protein_data(filename=None, *, expression_file=None, source=None, ms_time_points=None,
                          rna_time_points=None, alignment=None, return_series=False):
     """
     Loads the TF base series X_i and the TF's own phosphosite series (KNOWN_ISSUES T6, T6c).
@@ -79,10 +79,11 @@ def load_tf_protein_data(filename=INPUT1, *, expression_file=None, source=None, 
     """
     from processing.cleanup import validate_timeseries
     from processing.tfseries import build_tf_series
-    from tfopt.local.config.constants import TIME_POINTS, MS_TIME_POINTS, TF_PROTEIN_SOURCE, MS_ALIGNMENT
-    expr = pd.read_csv(INPUT3 if expression_file is None else expression_file)
+    TIME_POINTS, MS_TIME_POINTS = _constants.TIME_POINTS, _constants.MS_TIME_POINTS
+    TF_PROTEIN_SOURCE, MS_ALIGNMENT = _constants.TF_PROTEIN_SOURCE, _constants.MS_ALIGNMENT
+    expr = pd.read_csv(_constants.INPUT3 if expression_file is None else expression_file)
     validate_timeseries(expr, ["GeneID"])
-    df = pd.read_csv(filename)
+    df = pd.read_csv(_constants.INPUT1 if filename is None else filename)
     validate_timeseries(df, ["GeneID", "Psite"])
     # Normalize for high unscaled variability
     # Exists often
@@ -100,7 +101,7 @@ def load_tf_protein_data(filename=INPUT1, *, expression_file=None, source=None, 
     return series.tf_ids, series.protein, series.sites, series.labels, time_cols
 
 
-def load_regulation(filename=INPUT4):
+def load_regulation(filename=None):
     """
     Returns a mapping from target gene to its source transcription factors.
 
@@ -110,10 +111,10 @@ def load_regulation(filename=INPUT4):
         - reg_map: Dictionary mapping gene identifiers to lists of TF identifiers.
     """
     from processing.map import regulation_map
-    return regulation_map(pd.read_csv(filename))
+    return regulation_map(pd.read_csv(_constants.INPUT4 if filename is None else filename))
 
 
-def summarize_stats(input3=INPUT3, input1=INPUT1, input4=INPUT4):
+def summarize_stats(input3=None, input1=None, input4=None):
     """
     Summarizes statistics for the expression data (input3) and TF protein data (input1).
 
@@ -122,6 +123,9 @@ def summarize_stats(input3=INPUT3, input1=INPUT1, input4=INPUT4):
         input1 (str): Path to the TF protein data CSV file.
         input4 (str): Path to the mapping file CSV.
     """
+    input3 = _constants.INPUT3 if input3 is None else input3
+    input1 = _constants.INPUT1 if input1 is None else input1
+    input4 = _constants.INPUT4 if input4 is None else input4
     # Load input3: expression data
     expr_df = pd.read_csv(input3)
     expr_data = expr_df.drop(columns=["GeneID"])

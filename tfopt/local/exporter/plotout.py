@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 from matplotlib import pyplot as plt
 import plotly.graph_objects as go
-from tfopt.local.config.constants import OUT_DIR
 import matplotlib
 
 matplotlib.use('Agg')
@@ -13,7 +12,7 @@ matplotlib.use('Agg')
 
 
 def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_points, regulators, tf_protein_matrix,
-                               tf_ids, num_targets, save_path=OUT_DIR):
+                               tf_ids, num_targets, save_path=None):
     """
     Plots the estimated vs observed values for a given set of genes and their corresponding TFs.
 
@@ -28,6 +27,9 @@ def plot_estimated_vs_observed(predictions, expression_matrix, gene_ids, time_po
         num_targets (int): Number of target genes to plot.
         save_path (str): Directory to save the plots.
     """
+    if save_path is None:  # the configured results folder (read on use, not at import)
+        from tfopt.local.config import constants
+        save_path = constants.OUT_DIR
     os.makedirs(save_path, exist_ok=True)  # created on use, not on import (I3)
     T = len(time_points)
     time_vals_expr = np.array([4, 8, 15, 30, 60, 120, 240, 480, 960])

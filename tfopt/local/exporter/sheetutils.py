@@ -3,7 +3,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
-from tfopt.local.config.constants import OUT_FILE
 
 
 def save_results_to_excel(
@@ -12,7 +11,7 @@ def save_results_to_excel(
         expression_matrix, predictions,
         objective_value,
         reg_map,
-        filename=OUT_FILE,
+        filename=None,
         tf_sources=None,
         prediction_transform="clip",
         kkt_report=None,
@@ -72,6 +71,9 @@ def save_results_to_excel(
     metrics = {"Objective Value": float(objective_value), **fit_metrics(expression_matrix, predictions),
                "Prediction transform": prediction_transform}  # I2: transform used in the objective and Estimated
     df_metrics = pd.DataFrame(metrics.items(), columns=["Metric", "Value"])
+    if filename is None:  # the configured workbook (read on use, not at import)
+        from tfopt.local.config import constants
+        filename = constants.OUT_FILE
     Path(filename).parent.mkdir(parents=True, exist_ok=True)
 
     with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:

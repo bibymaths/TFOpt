@@ -3,8 +3,8 @@ import shutil
 from config_loader import load
 import json
 import numpy as np
-from tfopt.local.config.constants import parse_args, OUT_DIR, OUT_FILE, ODE_DATA_DIR, START_SEED, \
-    COPY_TO_ODE_DATA_DIR
+from tfopt.local.config import constants
+from tfopt.local.config.constants import parse_args
 from tfopt.local.config.logconf import LazyLogger
 from tfopt.local.utils.iodata import organize_output_files, create_report
 from tfopt.local.exporter.plotout import plot_estimated_vs_observed, plot_multistart_summary_runtime_overlay
@@ -26,6 +26,9 @@ def main():
     """
     # STEP 0: Parse command line arguments (--help exits before any folder is created).
     cli = parse_args(return_all=True)
+    # Settings are read from the configuration on use, not at import (KinOpt 0.11 parity).
+    OUT_DIR, OUT_FILE, ODE_DATA_DIR = constants.OUT_DIR, constants.OUT_FILE, constants.ODE_DATA_DIR
+    START_SEED, COPY_TO_ODE_DATA_DIR = constants.START_SEED, constants.COPY_TO_ODE_DATA_DIR
     lb, ub, loss_type, transform = cli["lower_bound"], cli["upper_bound"], cli["loss_type"], cli["prediction_transform"]
     from tfopt.local.config.constants import ensure_output_dirs
     ensure_output_dirs()  # folders are created when a run starts, not on import
