@@ -58,6 +58,11 @@ ipykernel = ">=7.4.0,<8"
 python-build = "*"
 twine = "*"
 
+# Package build for PyPI (sdist and wheel in dist/): pixi run -e publish build-package. A task of the publish
+# feature: the publish environment has no default feature, so it cannot see [tasks].
+[feature.publish.tasks]
+build-package = "python -m build"
+
 [feature.docs.pypi-dependencies]
 zensical = ">=0.0.42,<0.0.43"
 
@@ -75,8 +80,6 @@ docs-tutorials = "PYTHONPATH=. python tools/build_tutorials.py"
 docs-serve = "PYTHONPATH=. python tools/build_tutorials.py && PYTHONPATH=. zensical serve"
 docs-build = "PYTHONPATH=. python tools/build_tutorials.py && PYTHONPATH=. zensical build"
 check-release = "python tools/check_release.py"
-# Package build for PyPI (sdist and wheel in dist/); run in the publish environment: pixi run -e publish build-package
-build-package = "python -m build"
 changelog = "git cliff -o docs/CHANGELOG.md"
 changelog-unreleased = "git cliff --unreleased"
 changelog-latest = "git cliff --latest -o docs/CHANGELOG.md"
